@@ -1,0 +1,326 @@
+import { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { api, ApiError } from '../../lib/api.js';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { inr, shortDate } from '../../lib/format.js';
+import Spinner from '../Spinner.jsx';
+import { useActiveCampaign } from '../../hooks/useActiveCampaign.js';
+import { computeDeal } from '../../lib/campaign.js';
+
+/*
+ * Price choices inside the chat: date, seats and the tour's options.
+ *
+ * Read-only. Every change re-prices through the existing PUBLIC quote endpoint
+ * (POST /bookings/quote), the same one the booking panel uses, so the number a
+ * traveller sees here is computed by the server and matches the booking rail.
+ * Nothing is held or reserved; "Continue" hands off to the tour page.
+ *
+ * The first quote arrives with the message, so no request is made until the
+ * traveller actually changes something.
+ *
+ * A live festival campaign is applied the way the tour page applies it: the original total is
+ * shown struck through, the campaign discount as its own line, and the same campaign id is sent
+ * with the hold, where the server re-checks that it is still running and does the real maths.
+ *
+ * "Hold seats" is the one action here, and it is the traveller's click — never the
+ * model's. It calls the same POST /bookings/checkout the tour page uses (signed-in
+ * only, rate-limited, seats held 10 minutes) and then goes to the existing
+ * /checkout page where payment happens. Coupon codes are entered on the tour page, so
+ * that link stays right beside it.
+ */
+
+const MAX_SEATS = 20;
+
+const cleanSelection = (selected) =>
+  Object.fromEntries(Object.entries(selected).filter(([, v]) => v !== false && v !== ''));
+
+export default function QuoteCard({ block }) {
+  const { tourId, slug, tourTitle, options = {}, dates = [] } = block;
+  const { isGuest, status } = useAuth();
+  const qc = useQueryClient();
+  const { primary: campaign } = useActiveCampaign();
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  const [seatCount, setSeatCount] = useState(block.seatCount);
+  const [slotId, setSlotId] = useState(block.slotId ?? null);
+  const [selected, setSelected] = useState({});
+  const [quote, setQuote] = useState({ total: block.totalAmount, lines: block.lines });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const touched = useRef(false);
+  const [holding, setHolding] = useState(false);
+  const [holdError, setHoldError] = useState(null);
+  const [soldOut, setSoldOut] = useState(() => new Set()); // slot ids the server said are gone
+  const holdingRef = useRef(false); // synchronous guard: two fast taps must send one request
+
+  // Same rule the server uses (floor of the percentage), so this is what will be charged.
+  const deal = campaign ? computeDeal(quote.total, campaign.discountPercent) : null;
+  const payable = deal ? deal.discounted : quote.total;
+
+  const chosenDate = dates.find((d) => d.slotId === slotId);
+  const seatCap = Math.min(MAX_SEATS, chosenDate?.seatsLeft ?? MAX_SEATS);
+
+  useEffect(() => {
+    if (!touched.current) return undefined;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setBusy(true);
+      setError(null);
+      try {
+        const selectedOptions = cleanSelection(selected);
+        const res = await api.quote(
+          { tourId, ...(slotId ? { slotId } : {}), seatCount, selectedOptions },
+          controller.signal
+        );
+        setQuote({ total: res.totalAmount, lines: res.breakdown.lines });
+      } catch (err) {
+        if (err.name !== 'AbortError') setError(err.message ?? 'Could not update the price');
+      } finally {
+        if (!controller.signal.aborted) setBusy(false);
+      }
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [tourId, slotId, seatCount, selected]);
+
+  const change = (fn) => {
+    touched.current = true;
+    fn();
+  };
+
+  const pickDate = (d) =>
+    change(() => {
+      setSlotId(d ? d.slotId : null);
+      setHoldError(null);
+      if (d && seatCount > d.seatsLeft) setSeatCount(Math.max(d.seatsLeft, 1));
+    });
+
+  async function holdSeats() {
+    if (holdingRef.current || !slotId) return;
+    holdingRef.current = true;
+    setHolding(true);
+    setHoldError(null);
+    try {
+      // Exactly what the quote above was priced with, so the held total is the
+      // total the traveller saw. No coupon, no campaign (see the note up top).
+      const res = await api.checkout({
+        slotId,
+        seatCount,
+        selectedOptions: cleanSelection(selected),
+        ...(deal && campaign?.id ? { campaignId: campaign.id } : {}),
+      });
+      navigate(`/checkout/${res.bookingId}`);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        // Someone else took the seats first: say so and stop offering that date.
+        setSoldOut((prev) => new Set(prev).add(slotId));
+        setSlotId(null);
+        touched.current = true;
+      }
+      if (/campaign/i.test(err.message ?? '')) {
+        // The offer ended while the chat was open: refresh it so the price shown is honest again.
+        qc.invalidateQueries({ queryKey: ['campaigns', 'active'] });
+        setHoldError('That offer has just ended, so the price has changed. Please check the total and try again.');
+      } else {
+        setHoldError(err.message ?? 'Could not hold those seats');
+      }
+      holdingRef.current = false;
+      setHolding(false);
+    }
+  }
+
+  const chipOn = 'border-ink-800 bg-ink-800 text-sand-50 dark:border-sand-300 dark:bg-sand-300 dark:text-ink-900';
+  const row = 'flex min-h-9 items-center justify-between gap-3';
+
+  return (
+    <section
+      className={`card min-w-0 divide-y divide-sand-100 overflow-hidden text-sm text-ink-900 transition-opacity dark:divide-ink-700 dark:text-sand-50 ${holding ? 'pointer-events-none opacity-70' : ''}`}
+      aria-label="Price estimate"
+      aria-busy={holding}
+    >
+      <header className="space-y-0.5 p-3">
+        <p className="faint text-[11px] font-semibold uppercase tracking-wide">Price estimate</p>
+        {tourTitle && <p className="font-semibold leading-snug">{tourTitle}</p>}
+      </header>
+
+      <div className="space-y-1.5 p-3">
+        <p className="faint text-xs">Date</p>
+        <div className="flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            aria-pressed={slotId === null}
+            onClick={() => pickDate(null)}
+            className={`chip min-h-9 ${slotId === null ? chipOn : ''}`}
+          >
+            Any date
+          </button>
+          {dates.map((d) => {
+            const full = d.seatsLeft < 1 || soldOut.has(d.slotId);
+            const active = slotId === d.slotId;
+            return (
+              <button
+                key={d.slotId}
+                type="button"
+                aria-pressed={active}
+                disabled={full}
+                onClick={() => pickDate(d)}
+                className={`chip min-h-9 disabled:opacity-40 ${active ? chipOn : ''}`}
+              >
+                {shortDate(d.date)} · {d.seatsLeft} left
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="space-y-1 p-3">
+        <div className={row}>
+          <span className="faint text-xs">Seats</span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              className="btn-ghost !min-h-9 !px-3"
+              aria-label="Fewer seats"
+              disabled={seatCount <= 1}
+              onClick={() => change(() => setSeatCount((n) => Math.max(1, n - 1)))}
+            >
+              −
+            </button>
+            <output className="w-6 text-center font-semibold" aria-live="polite">
+              {seatCount}
+            </output>
+            <button
+              type="button"
+              className="btn-ghost !min-h-9 !px-3"
+              aria-label="More seats"
+              disabled={seatCount >= seatCap}
+              onClick={() => change(() => setSeatCount((n) => Math.min(seatCap, n + 1)))}
+            >
+              +
+            </button>
+          </div>
+        </div>
+
+        {Object.entries(options).map(([key, spec]) => {
+          if (spec.type === 'boolean') {
+            return (
+              <label key={key} className={`${row} cursor-pointer`}>
+                <span className="min-w-0">
+                  <span className="block">{spec.label ?? key}</span>
+                  {spec.pricePerSeat ? (
+                    <span className="faint block text-xs">+{inr(spec.pricePerSeat)} per seat</span>
+                  ) : null}
+                </span>
+                <input
+                  type="checkbox"
+                  className="h-5 w-5 shrink-0 accent-ink-800 dark:accent-sand-300"
+                  checked={selected[key] === true}
+                  onChange={(e) => change(() => setSelected((s) => ({ ...s, [key]: e.target.checked })))}
+                />
+              </label>
+            );
+          }
+          if (spec.type === 'enum') {
+            return (
+              <label key={key} className={row}>
+                <span className="faint shrink-0 text-xs">{spec.label ?? key}</span>
+                <select
+                  className="field !min-h-9 !w-auto min-w-0 max-w-[65%] truncate !py-1"
+                  value={selected[key] ?? spec.default ?? ''}
+                  onChange={(e) => change(() => setSelected((s) => ({ ...s, [key]: e.target.value })))}
+                >
+                  {(spec.choices ?? []).map((c) => (
+                    <option key={c.value} value={c.value}>
+                      {c.label ?? c.value}
+                      {c.pricePerSeat ? ` (+${inr(c.pricePerSeat)} per seat)` : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            );
+          }
+          return null;
+        })}
+      </div>
+
+      <div className="space-y-2 p-3">
+        <ul className="space-y-0.5">
+          {quote.lines.map((l) => (
+            <li key={l.key} className="flex justify-between gap-3">
+              <span className="muted min-w-0">{l.label}</span>
+              <span className="shrink-0">{inr(l.amount)}</span>
+            </li>
+          ))}
+          {deal && (
+            <li className="flex justify-between gap-3 font-medium text-emerald-700 dark:text-emerald-300">
+              <span className="min-w-0">
+                {campaign.name ?? 'Festival offer'} · {deal.percent}% off
+              </span>
+              <span className="shrink-0">−{inr(deal.saved)}</span>
+            </li>
+          )}
+        </ul>
+        <div
+          className="flex items-center justify-between gap-3 rounded-xl bg-sand-100 px-3 py-2 dark:bg-ink-800"
+          aria-live="polite"
+          aria-busy={busy}
+        >
+          <span className="font-semibold">Total</span>
+          <span className={`flex items-baseline gap-2 ${busy ? 'opacity-50' : ''}`}>
+            {deal && <span className="faint text-xs tabular-nums line-through">{inr(quote.total)}</span>}
+            <span className={`text-lg font-bold tabular-nums ${deal ? 'text-emerald-700 dark:text-emerald-300' : ''}`}>
+              {inr(payable)}
+            </span>
+          </span>
+        </div>
+      </div>
+
+      <div className="space-y-2 p-3">
+        {error && <p className="notice-error">{error}</p>}
+
+        {holding && (
+          <p className="faint text-center text-xs" role="status">
+            Your seats are being held. Taking you to secure payment…
+          </p>
+        )}
+
+        {holdError && <p className="notice-error" role="alert">{holdError}</p>}
+
+        {isGuest && status !== 'restoring' ? (
+          <Link to="/login" state={{ from: location }} className="btn-primary w-full">
+            Sign in to hold seats
+          </Link>
+        ) : (
+          <button
+            type="button"
+            className="btn-primary w-full"
+            onClick={holdSeats}
+            disabled={!slotId || holding || busy || status === 'restoring'}
+            aria-busy={holding}
+          >
+            {holding ? (
+              <span className="inline-flex items-center justify-center gap-2">
+                <Spinner /> Securing your seats…
+              </span>
+            ) : slotId ? (
+              'Hold seats for 10 minutes'
+            ) : (
+              'Pick a date to hold seats'
+            )}
+          </button>
+        )}
+
+        <Link to={slug ? `/tours/${slug}` : '/explore'} className="btn-ghost w-full text-center">
+          Continue on the tour page
+        </Link>
+        <p className="faint text-center text-[11px]">
+          Holding is free and you pay on the next screen. Have a coupon code? Enter it on the tour page.
+        </p>
+      </div>
+    </section>
+  );
+}

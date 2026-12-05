@@ -164,7 +164,22 @@ export const api = {
       signal,
     }),
   byCategory: (category, signal) => request(`/attractions/category/${category}`, { signal }),
+  // One curated attraction by UUID: { attraction: { ..., tours: [{id,title,slug}] } }.
+  getAttraction: (id, signal) => request(`/attractions/${id}`, { signal }),
   pins: (bounds, signal) => request('/attractions/pins', { query: bounds, signal }),
+
+  // ---------------------------------------------- Google Places discovery
+  // Server-side Places API (New). Guests allowed. A 503 with code
+  // GOOGLE_NOT_CONFIGURED means the server has no Google key: curated pins still work.
+  placesNearby: ({ lat, lng, radius, groups }, signal) =>
+    request('/places/nearby', { query: { lat, lng, radius, groups: groups?.join(',') }, signal }),
+  placesSearch: ({ q, lat, lng }, signal) => request('/places/search', { query: { q, lat, lng }, signal }),
+  placeDetails: (placeId, signal) => request(`/places/${encodeURIComponent(placeId)}`, { signal }),
+  // Real-road distance + time from one origin to many destinations (Route Matrix).
+  placesDistances: (body, signal) => request('/places/distances', { method: 'POST', body, signal }),
+  // Same-origin URL that redirects to a short-lived Google photo; safe for <img src>.
+  placePhotoUrl: (name, width = 480) =>
+    `${BASE}/places/photo?name=${encodeURIComponent(name)}&w=${width}`,
 
   // Added spotlight specific endpoints based on recent route creations
   spotlightsByCategory: (category, query, signal) => request(`/spotlights/category/${category}`, { query, signal }),
@@ -224,6 +239,8 @@ export const api = {
   // ------------------------------------------------------------ routing
   route: (body, signal) => request('/routing/route', { method: 'POST', body, signal }),
   guidedRoute: (slotId, signal) => request(`/routing/guided/${slotId}`, { signal }),
+  // Real-road route from Google Routes API: { provider, mode, distanceMeters, durationSeconds, geometry }.
+  googleRoute: (body, signal) => request('/routing/google-route', { method: 'POST', body, signal }),
 
 // -------------------------------------------------------------- admin
   analytics: (signal) => request('/admin/analytics', { signal }),
@@ -313,5 +330,162 @@ export async function askExpert({ tourId, question }, { onSources, onToken, sign
       else if (event === 'error') throw new ApiError(502, 'ASSISTANT_STREAM', parsed.message);
       else if (event === 'done') return;
     }
+  }
+}
+
+/* ----------------------------------------------------------------------------
+ * Central assistant (LangGraph) — POST /assistant/chat.
+ *
+ * The server owns the conversation. The browser only remembers its id, and for a
+ * guest the one-time key the server issued, so a reload continues the same chat.
+ * If the stored conversation no longer belongs to this session (user logged in or
+ * out in between) the server answers 404; we drop it and start a fresh one once.
+ * -------------------------------------------------------------------------- */
+
+const CONVERSATION_KEY = 'tourmate.assistant.conversation';
+
+function readConversation() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CONVERSATION_KEY));
+    if (saved && typeof saved.conversationId === 'string') return saved;
+  } catch {
+    /* no stored conversation, or storage unavailable */
+  }
+  return null;
+}
+
+function writeConversation(value) {
+  try {
+    if (value) localStorage.setItem(CONVERSATION_KEY, JSON.stringify(value));
+    else localStorage.removeItem(CONVERSATION_KEY);
+  } catch {
+    /* the chat still works; it just will not survive a reload */
+  }
+}
+
+export const resetAssistantConversation = () => writeConversation(null);
+
+/**
+ * @param {{ message: string, tourId?: string, location?: {lat: number, lng: number} }} payload
+ * @param {{ onIntent?: Function, onTool?: Function, onSources?: Function, onUi?: Function, onToken: Function, signal?: AbortSignal }} handlers
+ */
+export async function chatAssistant({ message, tourId, location }, handlers = {}) {
+  const { onIntent, onTool, onSources, onUi, onToken, signal } = handlers;
+
+  async function attempt(conversation) {
+    const res = await fetch(`${BASE}/assistant/chat`, {
+      method: 'POST',
+      signal,
+      headers: {
+        'content-type': 'application/json',
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({
+        message,
+        ...(tourId ? { tourId } : {}),
+        ...(location ? { location } : {}),
+        ...(conversation
+          ? { conversationId: conversation.conversationId, guestKey: conversation.guestKey }
+          : {}),
+      }),
+    });
+
+    if (!res.ok || !res.body) {
+      const payload = await res.json().catch(() => null);
+      throw new ApiError(
+        res.status,
+        payload?.error?.code ?? 'ASSISTANT_UNAVAILABLE',
+        payload?.error?.message ?? 'The assistant is unavailable right now'
+      );
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      buffer += decoder.decode(value, { stream: true });
+
+      const frames = buffer.split('\n\n');
+      buffer = frames.pop() ?? '';
+
+      for (const frame of frames) {
+        const event = frame.match(/^event:\s*(.+)$/m)?.[1]?.trim();
+        const data = frame.match(/^data:\s*(.+)$/m)?.[1];
+        if (!data) continue;
+        let parsed;
+        try {
+          parsed = JSON.parse(data);
+        } catch {
+          continue;
+        }
+
+        if (event === 'meta') {
+          // Keep the guest key the server issued; reuse the stored one afterwards.
+          writeConversation({
+            conversationId: parsed.conversationId,
+            ...(parsed.guestKey ?? conversation?.guestKey
+              ? { guestKey: parsed.guestKey ?? conversation.guestKey }
+              : {}),
+          });
+        } else if (event === 'intent') onIntent?.(parsed);
+        else if (event === 'tool') onTool?.(parsed);
+        else if (event === 'sources') onSources?.(parsed);
+        else if (event === 'ui') onUi?.(parsed);
+        else if (event === 'token') onToken?.(parsed.token);
+        else if (event === 'error') throw new ApiError(502, 'ASSISTANT_STREAM', parsed.message);
+        else if (event === 'done') return;
+      }
+    }
+  }
+
+  const stored = readConversation();
+  try {
+    await attempt(stored);
+  } catch (err) {
+    if (
+      stored &&
+      err instanceof ApiError &&
+      err.status === 404 &&
+      err.message === 'Conversation not found'
+    ) {
+      writeConversation(null);
+      await attempt(null);
+      return;
+    }
+    throw err;
+  }
+}
+
+
+/**
+ * Past messages of the stored conversation, so the chat keeps its text when the
+ * traveller moves between a central page and a tour page. Cards are not stored,
+ * only the words. A conversation this session can no longer read is forgotten.
+ */
+export async function loadAssistantHistory({ signal } = {}) {
+  const stored = readConversation();
+  if (!stored) return [];
+  try {
+    const res = await fetch(`${BASE}/assistant/conversations/${stored.conversationId}/history`, {
+      method: 'POST',
+      signal,
+      headers: {
+        'content-type': 'application/json',
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ guestKey: stored.guestKey }),
+    });
+    if (res.status === 404 || res.status === 422) {
+      writeConversation(null);
+      return [];
+    }
+    if (!res.ok) return [];
+    const body = await res.json();
+    return Array.isArray(body.messages) ? body.messages : [];
+  } catch {
+    return [];
   }
 }
