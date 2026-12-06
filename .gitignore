@@ -9,3 +9,6 @@ dist/
 osrm/
 *.osm.pbf
 *.osrm*
+
+.vercel
+.env*
