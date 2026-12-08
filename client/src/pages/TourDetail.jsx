@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { api, ApiError } from '../lib/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import { useWishlist } from '../hooks/useWishlist.js';
 import { defaultSelection } from '../components/PriceConfigurator.jsx';
 import AssistantLauncher from '../components/AsistantLauncher.jsx';
 import TourGallery from '../components/tour/TourGallery.jsx';
@@ -91,15 +92,8 @@ export default function TourDetail() {
 
   const discountCampaign = location.state?.discount || null; // Discount campaign handed over via router state
 
-  // 1. Fetch the wishlist to derive `isSaved` status
-  const { data: wishlistData } = useQuery({
-    queryKey: ['wishlist'],
-    queryFn: () => api.wishlist(),
-    enabled: !isGuest && !!tour?.id,
-  });
-
-  // 2. Check if the current tour is in the fetched wishlist
-  const isSaved = wishlistData?.items?.some((item) => item.tour_id === tour?.id) ?? false;
+  const wishlist = useWishlist();
+  const isSaved = wishlist.savedIds.has(tour?.id);
 
   const checkout = useMutation({
     mutationFn: () =>
@@ -128,50 +122,6 @@ export default function TourDetail() {
         qc.invalidateQueries({ queryKey: ['calendar', tour.id] });
         setSlot(null);
       }
-    },
-  });
-
-  // Bulletproof Optimistic UI implementation
-  const wishlist = useMutation({
-    mutationFn: () => api.toggleWishlist(tour.id),
-
-    // 1. onMutate runs IMMEDIATELY when the button is clicked
-    onMutate: async () => {
-      // Cancel any outgoing fetches so they don't overwrite our optimistic update
-      await qc.cancelQueries({ queryKey: ['wishlist'] });
-
-      // Snapshot the previous value in case we need to roll back
-      const previousWishlist = qc.getQueryData(['wishlist']);
-
-      // Optimistically update the cache immediately (this changes the UI instantly)
-      qc.setQueryData(['wishlist'], (old) => {
-        if (!old) return { items: [{ tour_id: tour.id }] };
-
-        if (isSaved) {
-          // If already saved, remove it locally
-          return {
-            ...old,
-            items: old.items.filter((item) => item.tour_id !== tour.id && item.id !== tour.id),
-          };
-        }
-        // If not saved, add it locally
-        return { ...old, items: [...(old.items || []), { tour_id: tour.id }] };
-      });
-
-      // Pass the snapshot to the onError handler
-      return { previousWishlist };
-    },
-
-    // 2. If the API fails, roll back to the snapshot
-    onError: (err, variables, context) => {
-      if (context?.previousWishlist) {
-        qc.setQueryData(['wishlist'], context.previousWishlist);
-      }
-    },
-
-    // 3. Always sync with the real server state in the background once finished
-    onSettled: () => {
-      qc.invalidateQueries({ queryKey: ['wishlist'] });
     },
   });
 
@@ -342,10 +292,10 @@ export default function TourDetail() {
         images={gallery}
         title={tour.title}
         isSaved={isSaved}
-        savePending={wishlist.isPending}
-        onToggleSave={() => (isGuest ? navigate('/login') : wishlist.mutate())}
+        savePending={Boolean(wishlist.pendingId)}
+        onToggleSave={() => (isGuest ? navigate('/login') : wishlist.toggle(tour.id))}
         onShare={share}
-        shareNote={shareNote}
+        shareNote={wishlist.notice || shareNote}
         onBack={goBack}
       />
 

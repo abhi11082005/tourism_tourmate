@@ -234,6 +234,7 @@ export const api = {
   likeReview: (id) => request(`/social/reviews/${id}/like`, { method: 'POST' }),
   likeComment: (id) => request(`/social/comments/${id}/like`, { method: 'POST' }),
   wishlist: (signal) => request('/social/wishlist', { signal }),
+  setWishlist: (tourId, saved) => request(`/social/wishlist/${tourId}`, { method: saved ? 'PUT' : 'DELETE' }),
   toggleWishlist: (tourId) => request(`/social/wishlist/${tourId}`, { method: 'POST' }), 
 
   // ------------------------------------------------------------ routing

@@ -156,13 +156,27 @@ export async function toggleWishlist({ userId, tourId }) {
   return { saved: false };
 }
 
+export async function setWishlist({ userId, tourId, saved }) {
+  if (saved) {
+    await query('INSERT INTO wishlists (user_id, tour_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [userId, tourId]);
+  } else {
+    await query('DELETE FROM wishlists WHERE user_id = $1 AND tour_id = $2', [userId, tourId]);
+  }
+  return { saved };
+}
+
 export async function listWishlist(userId) {
   const { rows } = await query(
     `SELECT t.id, t.title, t.slug, t.base_price, t.duration_days, t.duration_nights,
-            t.gallery -> 0 -> 'url' AS cover_url, w.created_at AS saved_at
+            t.tour_type, t.is_published, t.gallery -> 0 -> 'url' AS cover_url,
+            w.created_at AS saved_at, ratings.avg_rating, ratings.review_count
        FROM wishlists w JOIN tours t ON t.id = w.tour_id
+       LEFT JOIN LATERAL (
+         SELECT ROUND(AVG(r.rating)::numeric, 1) AS avg_rating, COUNT(*)::int AS review_count
+           FROM reviews r WHERE r.tour_id = t.id
+       ) ratings ON TRUE
       WHERE w.user_id = $1
-      ORDER BY w.created_at DESC`,
+      ORDER BY w.created_at DESC, t.id`,
     [userId]
   );
   return rows;
