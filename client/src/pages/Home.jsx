@@ -155,7 +155,120 @@ export default function Home() {
         </section>
       )}
       
-{/* Curated Spotlights Section */}
+{/* Packages Section */}
+      <section id={DEALS_ANCHOR} aria-labelledby="packages-heading" className="scroll-mt-24">
+        <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+          <div className="max-w-2xl">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-sand-500 dark:text-sand-400">
+              Discover your next adventure
+            </p>
+            <h2
+              id="packages-heading"
+              className="mt-2 text-2xl font-bold leading-tight tracking-tight sm:text-3xl lg:text-4xl"
+            >
+              Find your next unforgettable journey.
+            </h2>
+            <p className="mt-2 text-sm muted sm:text-base">
+              From peaceful escapes to thrilling adventures, discover experiences worth travelling
+              for.
+            </p>
+          </div>
+ 
+          <div className="flex items-center gap-3">
+            {primary && (
+              <span className="chip border-glow/50 bg-glow/10 font-semibold dark:text-sand-50">
+                {primary.discountPercent}% off every tour
+              </span>
+            )}
+            {pkg.data && (
+              <span className="chip dark:text-sand-100" aria-live="polite">
+                {pkg.total} {pkg.total === 1 ? 'tour' : 'tours'}
+              </span>
+            )}
+            <label className="flex items-center gap-2 text-sm">
+              <span className="faint">Sort</span>
+              <select className="field w-44" value={sort} onChange={(e) => setSort(e.target.value)}>
+                {SORTS.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </header>
+ 
+        {wishlist.notice && (
+          <p role="status" className="notice-ok mt-4">
+            {wishlist.notice}
+          </p>
+        )}
+ 
+        {/* Initial load failed (nothing to preserve) */}
+        {pkg.isError && !pkg.data && (
+          <div className="notice-error mt-6 flex flex-wrap items-center justify-between gap-3" role="alert">
+            <span>{pkg.error?.message ?? 'Couldn’t load tours.'}</span>
+            <button type="button" className="btn-ghost min-h-10" onClick={() => pkg.refetch()}>
+              Try again
+            </button>
+          </div>
+        )}
+ 
+       <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+          {pkg.items.map((tour) => (
+            <TourCard
+              key={tour.id}
+              tour={tour}
+              discount={discountByTour[tour.id]}
+              saved={wishlist.savedIds.has(tour.id)}
+              savePending={wishlist.pendingId === tour.id}
+              onToggleSave={wishlist.toggle}
+              compared={compare.ids.has(tour.id)}
+              compareDisabled={compare.full}
+              onToggleCompare={compare.toggle}
+            />
+          ))}
+ 
+          {/* First page skeletons */}
+          {pkg.isPending &&
+            Array.from({ length: PAGE_SIZE }, (_, i) => <TourCardSkeleton key={`sk-${i}`} />)}
+ 
+          {/* Next batch skeletons */}
+          {pkg.isFetchingNextPage &&
+            Array.from(
+              { length: Math.max(1, Math.min(PAGE_SIZE, pkg.total - pkg.items.length)) },
+              (_, i) => <TourCardSkeleton key={`sk-next-${i}`} />
+            )}
+        </div>
+ 
+        {/* Empty state */}
+        {pkg.data && pkg.items.length === 0 && (
+          <div className="card mx-auto mt-6 max-w-md p-8 text-center">
+            <p className="text-lg font-semibold">No journeys found.</p>
+            <p className="mt-1 text-sm muted">
+              Try a different search, or browse everything we offer.
+            </p>
+            {q && (
+              <button type="button" className="btn-primary mt-4" onClick={() => setQ('')}>
+                Clear search
+              </button>
+            )}
+          </div>
+        )}
+ 
+        {pkg.items.length > 0 && (
+          <LoadMoreTours
+            shown={pkg.items.length}
+            total={pkg.total}
+            hasMore={Boolean(pkg.hasNextPage)}
+            loading={pkg.isFetchingNextPage}
+            error={pkg.isFetchNextPageError}
+            onLoadMore={() => pkg.fetchNextPage()}
+          />
+        )}
+      </section>
+
+      {/* Curated Spotlights Section */}
       <section aria-labelledby="spotlight-heading" className="py-2">
         {/* Header */}
         <header className="max-w-2xl">
@@ -347,118 +460,6 @@ export default function Home() {
 {/* Recently viewed (renders nothing when empty) */}
       <RecentlyViewedTours discountFor={discountFor} />
 
-      {/* Packages Section */}
-      <section id={DEALS_ANCHOR} aria-labelledby="packages-heading" className="scroll-mt-24">
-        <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-          <div className="max-w-2xl">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-sand-500 dark:text-sand-400">
-              Discover your next adventure
-            </p>
-            <h2
-              id="packages-heading"
-              className="mt-2 text-2xl font-bold leading-tight tracking-tight sm:text-3xl lg:text-4xl"
-            >
-              Find your next unforgettable journey.
-            </h2>
-            <p className="mt-2 text-sm muted sm:text-base">
-              From peaceful escapes to thrilling adventures, discover experiences worth travelling
-              for.
-            </p>
-          </div>
- 
-          <div className="flex items-center gap-3">
-            {primary && (
-              <span className="chip border-glow/50 bg-glow/10 font-semibold dark:text-sand-50">
-                {primary.discountPercent}% off every tour
-              </span>
-            )}
-            {pkg.data && (
-              <span className="chip dark:text-sand-100" aria-live="polite">
-                {pkg.total} {pkg.total === 1 ? 'tour' : 'tours'}
-              </span>
-            )}
-            <label className="flex items-center gap-2 text-sm">
-              <span className="faint">Sort</span>
-              <select className="field w-44" value={sort} onChange={(e) => setSort(e.target.value)}>
-                {SORTS.map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-        </header>
- 
-        {wishlist.notice && (
-          <p role="status" className="notice-ok mt-4">
-            {wishlist.notice}
-          </p>
-        )}
- 
-        {/* Initial load failed (nothing to preserve) */}
-        {pkg.isError && !pkg.data && (
-          <div className="notice-error mt-6 flex flex-wrap items-center justify-between gap-3" role="alert">
-            <span>{pkg.error?.message ?? 'Couldn’t load tours.'}</span>
-            <button type="button" className="btn-ghost min-h-10" onClick={() => pkg.refetch()}>
-              Try again
-            </button>
-          </div>
-        )}
- 
-       <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
-          {pkg.items.map((tour) => (
-            <TourCard
-              key={tour.id}
-              tour={tour}
-              discount={discountByTour[tour.id]}
-              saved={wishlist.savedIds.has(tour.id)}
-              savePending={wishlist.pendingId === tour.id}
-              onToggleSave={wishlist.toggle}
-              compared={compare.ids.has(tour.id)}
-              compareDisabled={compare.full}
-              onToggleCompare={compare.toggle}
-            />
-          ))}
- 
-          {/* First page skeletons */}
-          {pkg.isPending &&
-            Array.from({ length: PAGE_SIZE }, (_, i) => <TourCardSkeleton key={`sk-${i}`} />)}
- 
-          {/* Next batch skeletons */}
-          {pkg.isFetchingNextPage &&
-            Array.from(
-              { length: Math.max(1, Math.min(PAGE_SIZE, pkg.total - pkg.items.length)) },
-              (_, i) => <TourCardSkeleton key={`sk-next-${i}`} />
-            )}
-        </div>
- 
-        {/* Empty state */}
-        {pkg.data && pkg.items.length === 0 && (
-          <div className="card mx-auto mt-6 max-w-md p-8 text-center">
-            <p className="text-lg font-semibold">No journeys found.</p>
-            <p className="mt-1 text-sm muted">
-              Try a different search, or browse everything we offer.
-            </p>
-            {q && (
-              <button type="button" className="btn-primary mt-4" onClick={() => setQ('')}>
-                Clear search
-              </button>
-            )}
-          </div>
-        )}
- 
-        {pkg.items.length > 0 && (
-          <LoadMoreTours
-            shown={pkg.items.length}
-            total={pkg.total}
-            hasMore={Boolean(pkg.hasNextPage)}
-            loading={pkg.isFetchingNextPage}
-            error={pkg.isFetchNextPageError}
-            onLoadMore={() => pkg.fetchNextPage()}
-          />
-        )}
-      </section>
 
       <TourComparison
         selected={compare.selected}
