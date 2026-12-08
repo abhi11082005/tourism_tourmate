@@ -43,7 +43,7 @@ export default function NavigationCard({
     : locating
       ? 'Finding your location…'
       : origin.approximate
-        ? `Using ${origin.label} (approximate)`
+        ? `Enable location to preview a route`
         : tracking
           ? 'Live location on'
           : 'Using your current location';
@@ -82,7 +82,6 @@ export default function NavigationCard({
             </button>
           )}
         </div>
-        {tracking && <p className="faint mt-1 text-[11px]">Updates only while this page is open and visible.</p>}
       </div>
 
       <div role="group" aria-label="Travel mode" className="mt-2 flex gap-2">
@@ -115,10 +114,10 @@ export default function NavigationCard({
 
       <a href={url} target="_blank" rel="noopener noreferrer" className="btn-primary mt-2 min-h-12 w-full text-base font-black">
         <Navigation className="h-5 w-5" aria-hidden />
-        Start navigation
+        Open Google Maps
         <ExternalLink className="h-3.5 w-3.5 opacity-70" aria-hidden />
       </a>
-      <p className="faint mt-1 text-center text-[10px]">Opens Google Maps for turn-by-turn directions.</p>
+      <p className="faint mt-1 text-center text-[10px]">Turn-by-turn navigation</p>
     </section>
   );
 }

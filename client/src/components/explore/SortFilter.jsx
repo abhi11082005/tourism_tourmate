@@ -48,7 +48,7 @@ export default function SortFilter({ sort, onSort, filters, onFilters, hiddenUnr
       {open && (
         <div className="space-y-3 rounded-xl border border-sand-200 p-3 text-xs dark:border-ink-600">
           <div>
-            <p className="faint mb-1 font-bold uppercase tracking-wide">Minimum rating</p>
+            <p className="faint mb-1 font-semibold">Minimum rating</p>
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Minimum rating">
               {RATINGS.map((r) => (
                 <button
@@ -65,7 +65,7 @@ export default function SortFilter({ sort, onSort, filters, onFilters, hiddenUnr
           </div>
           <div>
             <p className="faint mb-1 font-bold uppercase tracking-wide">Price level</p>
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Maximum price level">
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Maximum known price level">
               {PRICES.map(([v, label]) => (
                 <button
                   key={label}
@@ -81,7 +81,7 @@ export default function SortFilter({ sort, onSort, filters, onFilters, hiddenUnr
           </div>
           <label className="flex items-center gap-2 font-semibold">
             <input type="checkbox" checked={filters.openNow} onChange={(e) => set({ openNow: e.target.checked })} />
-            Open now (only places with known hours)
+            Open now
           </label>
           {n > 0 && (
             <button type="button" className="font-semibold underline" onClick={() => onFilters({ minRating: 0, openNow: false, maxPrice: null })}>
@@ -91,7 +91,7 @@ export default function SortFilter({ sort, onSort, filters, onFilters, hiddenUnr
         </div>
       )}
       {hiddenUnrated > 0 && (
-        <p className="faint text-[11px]">{hiddenUnrated} place{hiddenUnrated === 1 ? '' : 's'} without a Google rating hidden by the rating filter.</p>
+        <p className="faint text-[11px]">{hiddenUnrated} place{hiddenUnrated === 1 ? '' : 's'} without a known rating hidden.</p>
       )}
     </div>
   );

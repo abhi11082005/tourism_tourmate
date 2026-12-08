@@ -44,7 +44,8 @@ const topLink = ({ isActive }) =>
 export default function Layout() {
   const { user, isGuest, isAdmin } = useAuth();
   const { pathname } = useLocation();
-  const showCentralAssistant = !NO_CENTRAL_ASSISTANT.some((re) => re.test(pathname));
+  const isExplore = pathname === '/explore';
+  const showCentralAssistant = !isExplore && !NO_CENTRAL_ASSISTANT.some((re) => re.test(pathname));
   const { applyRemoteTheme } = useTheme(); 
   const savedTheme = user?.preferences?.theme;
 
@@ -97,15 +98,15 @@ export default function Layout() {
 
       </header>
 
-      <LocationBanner />
+      {!isExplore && <LocationBanner />}
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 pt-4">
+      <main className={isExplore ? "mx-auto w-full max-w-[1800px] flex-1 px-2 pt-3 sm:px-4" : "mx-auto w-full max-w-6xl flex-1 px-4 pt-4"}>
         <Outlet />
       </main>
 
       {showCentralAssistant && <AssistantLauncher />}
 
-      <Footer />
+      {!isExplore && <Footer />}
 
       {/* Bottom tab bar, phones only. pb-safe keeps it clear of the home bar. */}
       <nav

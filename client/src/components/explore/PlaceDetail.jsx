@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Compass, ExternalLink, Flag, Navigation } from 'lucide-react';
+import { Compass, ExternalLink, Navigation } from 'lucide-react';
 import BottomSheet from '../tour/BottomSheet.jsx';
 import { api } from '../../lib/api.js';
 import { googleDirectionsUrl, placeImage } from '../../lib/discovery.js';
@@ -21,7 +21,6 @@ export default function PlaceDetail({
   origin,
   onClose,
   onDirections,
-  onSetDestination,
   onExploreNearby,
 }) {
   const open = Boolean(place);
@@ -115,7 +114,7 @@ export default function PlaceDetail({
           </p>
         )}
         {p.city && !p.address && <p className="text-sm">{p.city}</p>}
-        {p.visitMinutes > 0 && <p className="faint text-xs">Visitors usually spend about {p.visitMinutes} min here.</p>}
+        {p.visitMinutes > 0 && <p className="faint text-xs">Suggested visit: {p.visitMinutes} min</p>}
 
         {d?.weekdayHours?.length > 0 && (
           <div>
@@ -132,7 +131,6 @@ export default function PlaceDetail({
           <span className="faint block text-[11px] font-bold uppercase tracking-[0.14em]">Getting there</span>
           <div className="mt-1">
             <Distances place={p} travel={travel} mode={mode} />
-            {!travel && <p className="faint text-xs">Press “Get directions” for the real road distance and time.</p>}
           </div>
         </div>
 
@@ -159,10 +157,6 @@ export default function PlaceDetail({
           <button type="button" className="btn-ghost" onClick={() => onExploreNearby(p)}>
             <Compass className="h-4 w-4" aria-hidden />
             Explore nearby
-          </button>
-          <button type="button" className="btn-ghost" onClick={() => onSetDestination(p)}>
-            <Flag className="h-4 w-4" aria-hidden />
-            Use in tour route
           </button>
           <a href={directionsUrl} target="_blank" rel="noopener noreferrer" className="btn-ghost">
             <ExternalLink className="h-4 w-4" aria-hidden />

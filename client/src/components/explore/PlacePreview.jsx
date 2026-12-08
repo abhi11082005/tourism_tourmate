@@ -1,5 +1,5 @@
 import { Compass, Navigation, X } from 'lucide-react';
-import { CategoryDot, Distances, OpenNow, PlaceImage, PriceLevel, Rating, RideNote, SourceBadge } from './PlaceBits.jsx';
+import { CategoryDot, Distances, OpenNow, PlaceImage, PriceLevel, Rating, SourceBadge } from './PlaceBits.jsx';
 
 /*
  * The card that opens when a marker or list row is selected. A React overlay rather
@@ -12,7 +12,7 @@ export default function PlacePreview({ place, travel, mode, onClose, onDetails, 
       className={`overflow-hidden rounded-2xl border border-sand-200 bg-white shadow-xl dark:border-ink-600 dark:bg-ink-900 ${className}`}
     >
       <div className="relative">
-        <PlaceImage place={place} width={640} className="h-28 w-full" />
+        <PlaceImage place={place} width={480} className="h-20 w-full sm:h-24" />
         <button
           type="button"
           onClick={onClose}
@@ -36,7 +36,6 @@ export default function PlacePreview({ place, travel, mode, onClose, onDetails, 
             <PriceLevel place={place} />
         </div>
         <Distances place={place} travel={travel} mode={mode} />
-        <RideNote place={place} />
 
         <div className="flex flex-wrap gap-2 pt-1">
           <button type="button" className="btn-primary min-h-10 flex-1 px-3 text-xs" onClick={() => onDetails(place)}>
@@ -53,7 +52,7 @@ export default function PlacePreview({ place, travel, mode, onClose, onDetails, 
           className="btn-ghost min-h-10 w-full px-3 text-xs"
         >
           <Compass className="h-3.5 w-3.5" aria-hidden />
-          Explore around {place.name}
+          Explore nearby
         </button>
       </div>
     </section>
