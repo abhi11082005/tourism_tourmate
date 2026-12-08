@@ -10,25 +10,11 @@ import { LocateFixed, RefreshCw, X } from 'lucide-react';
 
 export function describeLocation(geo) {
   if (geo.state === 'locating') return { tone: 'info', text: 'Finding your location…' };
-  if (geo.isPrecise) {
-    const acc = geo.accuracy != null ? ` (accurate to about ${geo.accuracy < 1000 ? `${Math.round(geo.accuracy)} m` : `${(geo.accuracy / 1000).toFixed(1)} km`})` : '';
-    return geo.isRough
-      ? { tone: 'warn', text: `Using your location${acc} — the fix is rough, so nearby results may be off.` }
-      : { tone: 'ok', text: `Using your current location${acc}.` };
-  }
-  if (geo.state === 'denied' || geo.permission === 'denied') {
-    return {
-      tone: 'error',
-      text: `Location is blocked for this site. Allow it in your browser's site settings, then tap "Use my location". Meanwhile we're showing ${geo.fallbackLabel} (approximate).`,
-    };
-  }
-  if (geo.state === 'unsupported') return { tone: 'error', text: "This browser can't share its location." };
-  if (geo.state === 'timeout') return { tone: 'error', text: 'Getting your location took too long. Try again.' };
-  if (geo.state === 'unavailable') return { tone: 'error', text: "Couldn't get a location fix right now. Try again." };
-  return {
-    tone: 'idle',
-    text: `Showing ${geo.fallbackLabel} (approximate). Tap "Use my location" for results around where you actually are — we only ask when you tap.`,
-  };
+  if (geo.isPrecise) return { tone: geo.isRough ? 'warn' : 'ok', text: geo.isRough ? 'Approximate GPS fix' : 'Current location' };
+  if (geo.state === 'denied' || geo.permission === 'denied') return { tone: 'error', text: 'Location blocked. Enable it in browser settings.' };
+  if (geo.state === 'unsupported') return { tone: 'error', text: 'Location is unavailable in this browser.' };
+  if (geo.state === 'timeout' || geo.state === 'unavailable') return { tone: 'error', text: 'Location unavailable. Try again.' };
+  return { tone: 'idle', text: `Exploring ${geo.fallbackLabel} (approximate)` };
 }
 
 const TONE = {

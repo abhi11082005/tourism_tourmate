@@ -17,10 +17,10 @@ export const radiusLabel = (m) => `${m / 1000} km`;
  * Google Places groups (see server places.logic.js PLACE_GROUPS) it adds on top.
  */
 export const CHIPS = [
-  { id: 'MUST_VISIT', label: 'Must visit', color: CATEGORY_STYLE.MUST_VISIT.color, curated: 'MUST_VISIT', groups: ['attractions'] },
+  { id: 'MUST_VISIT', label: 'Sightseeing', color: CATEGORY_STYLE.MUST_VISIT.color, curated: 'MUST_VISIT', groups: ['attractions'] },
   // Must eat = street food + restaurants that are verifiably well reviewed (>= 4.0, >= 100 reviews).
-  { id: 'MUST_EAT', label: 'Must eat', color: CATEGORY_STYLE.MUST_EAT.color, curated: 'MUST_EAT', groups: ['street_food', 'popular_food'] },
-  { id: 'FAMOUS_RIDE', label: 'Famous rides', color: CATEGORY_STYLE.FAMOUS_RIDE.color, curated: 'FAMOUS_RIDE', groups: ['rides'] },
+  { id: 'MUST_EAT', label: 'Popular food', color: CATEGORY_STYLE.MUST_EAT.color, curated: 'MUST_EAT', groups: ['street_food', 'popular_food'] },
+  { id: 'FAMOUS_RIDE', label: 'Rides & activities', color: CATEGORY_STYLE.FAMOUS_RIDE.color, curated: 'FAMOUS_RIDE', groups: ['rides'] },
   { id: 'restaurants', label: 'Restaurants', color: CATEGORY_STYLE.restaurant.color, groups: ['restaurants'] },
   { id: 'cafes', label: 'Cafes', color: CATEGORY_STYLE.cafe.color, groups: ['cafes'] },
   { id: 'street_food', label: 'Street food', color: CATEGORY_STYLE.street_food.color, groups: ['street_food'] },
@@ -117,7 +117,7 @@ export const placeImage = (place, width = 480) =>
 
 /** "450 m away" — straight-line only. Never describes a road distance. */
 export const straightLabel = (place) =>
-  place.straightLineMeters != null ? `${km(place.straightLineMeters)} away` : null;
+  place.straightLineMeters != null ? `${km(place.straightLineMeters)} straight-line` : null;
 
 const MODE_WORD = { walk: 'walk', drive: 'drive', bicycle: 'ride' };
 
