@@ -16,30 +16,72 @@ export default function TourOverview({ tour, discountCampaign, onJumpToReviews }
   const hasRating = Boolean(tour.avg_rating);
   const overview = tour.overview ?? '';
   const overviewId = useId();
-  const overviewRef = useRef(null);
-  const [hasOverflow, setHasOverflow] = useState(false);
+  const wrapperRef = useRef(null);
+  const measureRef = useRef(null);
+  const measureTextRef = useRef(null);
+  const measureTailRef = useRef(null);
+  const [preview, setPreview] = useState(null);
 
-  // Measure the rendered lines rather than guessing from character count.
-  // A short description can still overflow on a narrow mobile screen.
+  // Fit the actual text AND the inline "... Read more" suffix into three
+  // rendered lines, using the same width, typography and wrapping as the UI.
   useLayoutEffect(() => {
-    const node = overviewRef.current;
-    if (!node) {
-      setHasOverflow(false);
-      return;
-    }
+    const wrapper = wrapperRef.current;
+    const probe = measureRef.current;
+    const text = measureTextRef.current;
+    const tail = measureTailRef.current;
+    if (!wrapper || !probe || !text || !tail) return;
+
     const measure = () => {
-      const lineHeight = Number.parseFloat(window.getComputedStyle(node).lineHeight);
-      setHasOverflow(node.scrollHeight > lineHeight * PREVIEW_LINES + 1);
+      if (!wrapper.clientWidth) return;
+      const lineHeight = Number.parseFloat(window.getComputedStyle(probe).lineHeight);
+      if (!Number.isFinite(lineHeight)) return;
+      const maxHeight = lineHeight * PREVIEW_LINES + 1;
+      tail.style.display = 'none';
+      text.textContent = overview;
+      if (probe.scrollHeight <= maxHeight) {
+        setPreview(null);
+        return;
+      }
+
+      tail.style.display = '';
+      // Prefer whole-word boundaries; fall back to character boundaries for
+      // unusually long unbroken words on very narrow screens.
+      const ends = Array.from(overview.matchAll(/\S+/g), (m) => m.index + m[0].length);
+      const fit = (boundaries) => {
+        let lo = 0;
+        let hi = boundaries.length - 1;
+        let best = '';
+        while (lo <= hi) {
+          const mid = Math.floor((lo + hi) / 2);
+          const candidate = overview.slice(0, boundaries[mid]).trimEnd();
+          text.textContent = candidate;
+          if (probe.scrollHeight <= maxHeight) {
+            best = candidate;
+            lo = mid + 1;
+          } else {
+            hi = mid - 1;
+          }
+        }
+        return best;
+      };
+      const result = fit(ends) || fit(Array.from({ length: overview.length }, (_, i) => i + 1));
+      setPreview(result);
     };
+
     measure();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
-    observer?.observe(node);
+    observer?.observe(wrapper);
     window.addEventListener('resize', measure);
+    document.fonts?.addEventListener?.('loadingdone', measure);
     return () => {
       observer?.disconnect();
       window.removeEventListener('resize', measure);
+      document.fonts?.removeEventListener?.('loadingdone', measure);
     };
-  }, [overview, expanded]);
+  }, [overview]);
+
+  const textClass = 'muted whitespace-pre-line break-words text-[15px] leading-relaxed';
+  const linkClass = 'inline whitespace-nowrap rounded font-semibold text-glow underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
 
   return (
     <div className="space-y-5">
@@ -67,27 +109,34 @@ export default function TourOverview({ tour, discountCampaign, onJumpToReviews }
         </h1>
 
         {overview && (
-          <div className="mt-3 max-w-2xl">
-            <p
-              ref={overviewRef}
-              id={overviewId}
-              className={`muted whitespace-pre-line break-words text-[15px] leading-relaxed ${
-                !expanded ? 'line-clamp-3' : ''
-              }`}
-            >
-              {overview}
+          <div ref={wrapperRef} className="relative mt-3 max-w-2xl">
+            <p id={overviewId} className={textClass}>
+              {expanded || preview === null ? overview : preview}
+              {(preview !== null || expanded) && (
+                <span className="inline-block whitespace-nowrap">
+                  {expanded ? '\u00a0' : '...\u00a0'}
+                  <button
+                    type="button"
+                    onClick={() => setExpanded((value) => !value)}
+                    aria-expanded={expanded}
+                    aria-controls={overviewId}
+                    className={linkClass}
+                  >
+                    {expanded ? 'Show less' : 'Read more'}
+                  </button>
+                </span>
+              )}
             </p>
-            {hasOverflow && (
-              <button
-                type="button"
-                onClick={() => setExpanded((v) => !v)}
-                aria-expanded={expanded}
-                aria-controls={overviewId}
-                className="mt-1 inline-flex min-h-11 items-center rounded text-sm font-semibold underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-              >
-                {expanded ? 'Show less' : 'Read more'}
-              </button>
-            )}
+            <p
+              ref={measureRef}
+              aria-hidden="true"
+              className={`pointer-events-none invisible absolute inset-x-0 top-0 ${textClass}`}
+            >
+              <span ref={measureTextRef} />
+              <span ref={measureTailRef} className="inline-block whitespace-nowrap">
+                {'...\u00a0'}<span className={linkClass}>Read more</span>
+              </span>
+            </p>
           </div>
         )}
       </div>
