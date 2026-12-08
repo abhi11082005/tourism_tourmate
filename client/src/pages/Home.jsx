@@ -409,7 +409,7 @@ export default function Home() {
             <Sparkles className="h-7 w-7 text-glow" aria-hidden />
             <h2 className="text-xl font-bold tracking-tight">Plan your trip with TourMate</h2>
           </div>
-          <button type="button" className="btn-primary" onClick={() => window.dispatchEvent(new CustomEvent('tourmate:open-assistant')))}>Ask TourMate <ArrowRight className="h-4 w-4" aria-hidden /></button>
+          <button type="button" className="btn-primary" onClick={() => window.dispatchEvent(new CustomEvent('tourmate:open-assistant'))}>Ask TourMate <ArrowRight className="h-4 w-4" aria-hidden /></button>
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
           {['Find tours under ₹10,000', 'Plan a 3-day trip', 'Find a spiritual tour'].map(prompt => (
