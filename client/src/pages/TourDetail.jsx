@@ -352,6 +352,7 @@ export default function TourDetail() {
       <div className="mt-6 grid gap-8 md:mt-8 lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)] lg:gap-10">
         <div className="min-w-0">
           <TourOverview
+            key={tour.id}
             tour={tour}
             discountCampaign={discountCampaign}
             onJumpToReviews={() => scrollToSection('reviews')}
@@ -376,7 +377,7 @@ export default function TourDetail() {
                   selectedStop={selectedStop}
                   onSelectStop={selectStopFromItinerary}
                 />
-                <TourInclusions inclusions={tour.inclusions} exclusions={tour.exclusions} />
+                <TourInclusions key={tour.id} inclusions={tour.inclusions} exclusions={tour.exclusions} />
                 <CancellationPolicy tiers={tour.refund_policy} />
               </div>
             </section>
