@@ -50,7 +50,7 @@ export async function listTours({
         AND ($4::numeric IS NULL OR t.base_price <= $4)
         AND ($5::int IS NULL OR t.duration_days <= $5)
       GROUP BY t.id
-      ORDER BY ${order}
+      ORDER BY ${order}, t.id
       LIMIT $6 OFFSET $7`,
     [q ?? null, tourType ?? null, minPrice ?? null, maxPrice ?? null, maxDays ?? null, limit, offset]
   );
@@ -59,8 +59,11 @@ export async function listTours({
     `SELECT COUNT(*)::int AS count FROM tours t
       WHERE t.is_published
         AND ($1::text IS NULL OR t.title ILIKE '%' || $1 || '%' OR t.overview ILIKE '%' || $1 || '%')
-        AND ($2::text IS NULL OR t.tour_type = $2)`,
-    [q ?? null, tourType ?? null]
+        AND ($2::text IS NULL OR t.tour_type = $2)
+        AND ($3::numeric IS NULL OR t.base_price >= $3)
+        AND ($4::numeric IS NULL OR t.base_price <= $4)
+        AND ($5::int IS NULL OR t.duration_days <= $5)`,
+    [q ?? null, tourType ?? null, minPrice ?? null, maxPrice ?? null, maxDays ?? null]
   );
 
   return { items: rows, total: total.count, limit, offset };
@@ -121,8 +124,8 @@ export async function suggestTours(term, limit = 6) {
   const { rows } = await query(
     `SELECT id, title, slug, similarity(title, $1) AS score
        FROM tours
-      WHERE is_published AND title % $1
-      ORDER BY score DESC
+      WHERE is_published AND (title % $1 OR title ILIKE '%' || $1 || '%')
+      ORDER BY score DESC, title, id
       LIMIT $2`,
     [term, limit]
   );
