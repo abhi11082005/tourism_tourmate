@@ -22,6 +22,7 @@ const TRIP_LINKS = [
   { to: '/dashboard/trips', label: 'My trips' },
   { to: '/dashboard/saved', label: 'Saved tours' },
   { to: '/dashboard', label: 'My account' },
+  { to: '/dashboard/support', label: 'Support' },
 ];
 
 // About / contact / policy pages. Empty until those routes are confirmed.
@@ -80,13 +81,7 @@ export default function Footer() {
             >
               Tour<span className="text-glow">Mate</span>
             </Link>
-            <p className="mt-4 max-w-sm text-xl font-semibold leading-snug tracking-tight text-ink-900 dark:text-sand-50">
-              Plan less. <span className="text-glow">Wander more.</span>
-            </p>
-            <p className="mt-3 max-w-sm text-sm leading-relaxed text-sand-600 dark:text-sand-400">
-              Find guided tours, save the ones you love and book when you are ready. Browse as a
-              guest — you only need an account when you pay.
-            </p>
+            <p className="muted mt-3 text-sm">Small-group tours across India.</p>
           </div>
 
           {/* Link columns */}
@@ -97,26 +92,6 @@ export default function Footer() {
           </div>
         </div>
 
-        {/* Discovery CTA (no newsletter endpoint exists, so no fake signup form) */}
-        <div className="mt-12 flex flex-col gap-5 border-t border-sand-200 pt-8 dark:border-ink-800 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="text-base font-semibold text-ink-900 dark:text-sand-50">
-              Not sure where to go next?
-            </p>
-            <p className="mt-1 text-sm text-sand-600 dark:text-sand-400">
-              Browse destinations and save a few favourites for later.
-            </p>
-          </div>
-          <Link
-            to="/explore"
-            className="group inline-flex items-center gap-2 self-start rounded-xl border border-ink-900 px-5 py-2.5 text-sm font-semibold text-ink-900 transition-colors duration-200 hover:bg-ink-900 hover:text-sand-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-glow dark:border-sand-50 dark:text-sand-50 dark:hover:bg-sand-50 dark:hover:text-ink-900 sm:self-auto"
-          >
-            Start exploring
-            <span aria-hidden="true" className="transition-transform duration-200 group-hover:translate-x-1">
-              →
-            </span>
-          </Link>
-        </div>
       </div>
 
       {/* Bottom bar. Extra bottom padding on phones clears the fixed tab bar

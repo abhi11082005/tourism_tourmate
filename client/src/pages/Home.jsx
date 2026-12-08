@@ -1,17 +1,20 @@
 // frontend/src/pages/Home.jsx
 import { useEffect, useMemo, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { ArrowRight, Sparkles } from 'lucide-react';
+import HomeHero from '../components/home/HomeHero.jsx';
+import TourFilters from '../components/home/TourFilters.jsx';
+import CatalogueCard from '../components/home/CatalogueCard.jsx';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api.js';
 import { DEALS_ANCHOR } from '../lib/campaign.js';
-import TourCard from '../components/TourCard.jsx';
 import TourCardSkeleton from '../components/TourCardSkeleton.jsx';
 import LoadMoreTours from '../components/LoadMoreTours.jsx';
 import RecentlyViewedTours from '../components/RecentlyViewedTours.jsx';
 import TourComparison from '../components/TourComparison.jsx';
 import { useCompare } from '../hooks/useCompare.js';
 import FestivalBanner from '../components/FestivalBanner.jsx';
-import SpotlightModal from '../components/SpotlightModal.jsx'; // 1. Added Missing Import
+import SpotlightModal from '../components/SpotlightModal.jsx';
 import { useGeolocation } from '../hooks/useGeolocation.js';
 import { useActiveCampaign } from '../hooks/useActiveCampaign.js';
 import { PAGE_SIZE, useTourPackages } from '../hooks/useTourPackages.js';
@@ -26,9 +29,9 @@ import { km } from '../lib/format.js';
 
 // Constants should remain outside to prevent re-creation on every render
 const SPOTLIGHTS = [
-  { key: 'MUST_VISIT', label: 'Must visit', blurb: 'The sights nobody skips' },
-  { key: 'MUST_EAT', label: 'Must eat', blurb: 'Where locals actually queue' },
-  { key: 'FAMOUS_RIDE', label: 'Famous rides', blurb: 'Boats, camels, ferris wheels' },
+  { key: 'MUST_VISIT', label: 'Must visit', },
+  { key: 'MUST_EAT', label: 'Must eat', },
+  { key: 'FAMOUS_RIDE', label: 'Famous rides', },
 ];
 
 const SORTS = [
@@ -39,10 +42,12 @@ const SORTS = [
 ];
 
 export default function Home() {
-  // 2. MOVED HOOKS INSIDE THE COMPONENT
   const [q, setQ] = useState('');
   const [debouncedQ, setDebouncedQ] = useState('');
   const [sort, setSort] = useState('popular');
+  const [tourType, setTourType] = useState('');
+  const [maxPrice, setMaxPrice] = useState('');
+  const [maxDays, setMaxDays] = useState('');
   const [spotlight, setSpotlight] = useState(SPOTLIGHTS[0]?.key);
   const [selectedSpotlightId, setSelectedSpotlightId] = useState(null); // Modal visibility state
 
@@ -70,7 +75,23 @@ export default function Home() {
 
   // Progressive (6-at-a-time) tour list. Uses the debounced search term, so
   // typing doesn't fire a request per keystroke; q/sort changes restart at offset 0.
-  const pkg = useTourPackages({ q: debouncedQ || undefined, sort });
+  const pkg = useTourPackages({ q: debouncedQ || undefined, sort, tourType, maxPrice, maxDays });
+  const featured = useQuery({
+    queryKey: ['home-featured-tour'],
+    queryFn: ({ signal }) => api.listTours({ limit: 3, sort: 'popular' }, signal),
+    staleTime: 5 * 60_000,
+  });
+  const heroTour = featured.data?.items?.find((t) => t.cover_url);
+  const scrollToTours = () => {
+    setDebouncedQ(q.trim());
+    document.getElementById(DEALS_ANCHOR)?.scrollIntoView({
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+      block: 'start',
+    });
+  };
+  const clearFilters = () => {
+    setQ(''); setDebouncedQ(''); setTourType(''); setMaxPrice(''); setMaxDays(''); setSort('popular');
+  };
   const wishlist = useWishlist();
   const compare = useCompare();
 
@@ -100,104 +121,27 @@ export default function Home() {
 
   return (
     // Extra bottom space while the compare bar is showing so it never covers content.
-    <div className={`space-y-10 ${compare.selected.length > 0 ? 'pb-28' : ''}`}>
+    <div className={`min-w-0 space-y-10 md:space-y-14 ${compare.selected.length > 0 ? 'pb-28' : ''}`}>
       <FestivalBanner tours={pkg.items} />
 
-      <section className="rounded-3xl bg-ink-800 px-5 py-8 text-sand-50 md:px-8 md:py-12">
-        <h1 className="text-2xl font-black leading-tight md:text-4xl">
-          Small-group tours,
-          <br className="hidden md:block" /> live seat counts, no surprises.
-        </h1>
-        <p className="mt-2 max-w-lg text-sm text-sand-300">
-          Browse freely. Configure your package. You only sign in when it&apos;s time to pay.
-        </p>
+      <HomeHero query={q} onQueryChange={setQ} onSearch={scrollToTours} tour={heroTour} />
 
-        <form className="mt-5 flex gap-2" role="search" onSubmit={(e) => e.preventDefault()}>
-          <label className="sr-only" htmlFor="tour-search">
-            Search tours
-          </label>
-          <input
-            id="tour-search"
-            className="field flex-1 text-ink-800"
-            placeholder="Jaipur, forts, food walk…"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
-          <button type="button" className="btn-ghost" onClick={geo.request}>
-            {geo.state === 'locating' ? 'Locating…' : 'Near me'}
-          </button>
-        </form>
-
-        {geo.state === 'denied' && (
-          <p className="mt-2 text-xs text-sand-300">
-            Location is blocked in your browser — showing {geo.fallbackLabel} instead. You can set a
-            home city on your profile.
-          </p>
-        )}
-      </section>
-
-      {/* Near Me Section */}
-      {near.data?.items?.length > 0 && (
-        <section aria-labelledby="near-heading">
-          <h2 id="near-heading" className="text-lg font-bold">
-            {geo.isPrecise ? 'Around you right now' : `Around ${geo.fallbackLabel}`}
-          </h2>
-          <ul className="mt-3 flex gap-3 overflow-x-auto pb-2">
-            {near.data.items.map((a) => (
-              <li key={a.id} className="card min-w-52 shrink-0 p-3">
-                <p className="text-sm font-semibold">{a.name}</p>
-                <p className="text-xs text-sand-500">
-                  {km(a.distance_m)} away · {a.avg_visit_min} min visit
-                </p>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      
 {/* Packages Section */}
       <section id={DEALS_ANCHOR} aria-labelledby="packages-heading" className="scroll-mt-24">
-        <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-          <div className="max-w-2xl">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-sand-500 dark:text-sand-400">
-              Discover your next adventure
-            </p>
-            <h2
-              id="packages-heading"
-              className="mt-2 text-2xl font-bold leading-tight tracking-tight sm:text-3xl lg:text-4xl"
-            >
-              Find your next unforgettable journey.
-            </h2>
-            <p className="mt-2 text-sm muted sm:text-base">
-              From peaceful escapes to thrilling adventures, discover experiences worth travelling
-              for.
-            </p>
-          </div>
- 
-          <div className="flex items-center gap-3">
-            {primary && (
-              <span className="chip border-glow/50 bg-glow/10 font-semibold dark:text-sand-50">
-                {primary.discountPercent}% off every tour
-              </span>
-            )}
-            {pkg.data && (
-              <span className="chip dark:text-sand-100" aria-live="polite">
-                {pkg.total} {pkg.total === 1 ? 'tour' : 'tours'}
-              </span>
-            )}
-            <label className="flex items-center gap-2 text-sm">
-              <span className="faint">Sort</span>
-              <select className="field w-44" value={sort} onChange={(e) => setSort(e.target.value)}>
-                {SORTS.map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="packages-heading" className="text-2xl font-bold tracking-tight sm:text-3xl">Explore our tours</h2>
+          {primary && <span className="chip font-semibold">{primary.discountPercent}% off eligible tours</span>}
         </header>
- 
+        <TourFilters
+          tourType={tourType} onType={setTourType}
+          maxPrice={maxPrice} onPrice={setMaxPrice}
+          maxDays={maxDays} onDays={setMaxDays}
+          sort={sort} onSort={setSort} sorts={SORTS}
+          count={pkg.data && !pkg.isPlaceholderData ? pkg.total : null}
+          busy={pkg.isFetching && !pkg.isFetchingNextPage}
+          onClear={clearFilters}
+        />
+
         {wishlist.notice && (
           <p role="status" className="notice-ok mt-4">
             {wishlist.notice}
@@ -214,9 +158,9 @@ export default function Home() {
           </div>
         )}
  
-       <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+       <div className="mt-6 grid grid-cols-1 items-stretch gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {pkg.items.map((tour) => (
-            <TourCard
+            <CatalogueCard
               key={tour.id}
               tour={tour}
               discount={discountByTour[tour.id]}
@@ -242,15 +186,15 @@ export default function Home() {
         </div>
  
         {/* Empty state */}
-        {pkg.data && pkg.items.length === 0 && (
+        {pkg.data && !pkg.isPlaceholderData && pkg.items.length === 0 && (
           <div className="card mx-auto mt-6 max-w-md p-8 text-center">
             <p className="text-lg font-semibold">No journeys found.</p>
             <p className="mt-1 text-sm muted">
               Try a different search, or browse everything we offer.
             </p>
-            {q && (
-              <button type="button" className="btn-primary mt-4" onClick={() => setQ('')}>
-                Clear search
+            {(q || tourType || maxPrice || maxDays) && (
+              <button type="button" className="btn-primary mt-4" onClick={clearFilters}>
+                Clear filters
               </button>
             )}
           </div>
@@ -270,20 +214,9 @@ export default function Home() {
 
       {/* Curated Spotlights Section */}
       <section aria-labelledby="spotlight-heading" className="py-2">
-        {/* Header */}
-        <header className="max-w-2xl">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-sand-500">
-            Discover something special
-          </p>
-          <h2
-            id="spotlight-heading"
-            className="mt-2 text-2xl font-bold leading-tight tracking-tight sm:text-3xl lg:text-4xl"
-          >
-            Explore the best of every destination
-          </h2>
-          <p className="mt-2 text-sm text-sand-500 sm:text-base">
-            Handpicked experiences, local favourites and unforgettable adventures.
-          </p>
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="spotlight-heading" className="text-2xl font-bold tracking-tight sm:text-3xl">Explore destinations</h2>
+          <Link to="/explore" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold hover:underline">View map <ArrowRight className="h-4 w-4" aria-hidden /></Link>
         </header>
 
         {/* Category pills (horizontally scrollable on mobile) */}
@@ -318,27 +251,19 @@ export default function Home() {
           })}
         </div>
 
-        <p className="mt-3 text-sm text-sand-500" aria-live="polite">
-          {SPOTLIGHTS.find((s) => s.key === spotlight)?.blurb}
-        </p>
 
         {/* Cards:
             mobile  -> horizontal snap scroller
             tablet  -> 2-column grid
             desktop -> 4-column editorial grid (first card featured 2x2, 6th card wide) */}
         <ul
-          className="-mx-4 mt-5 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none] sm:mx-0 sm:grid sm:auto-rows-[240px] sm:grid-cols-2 sm:gap-4 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-4 lg:auto-rows-[210px] [&::-webkit-scrollbar]:hidden"
+          className="-mx-4 mt-5 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none] sm:mx-0 sm:grid sm:auto-rows-[220px] sm:grid-cols-2 sm:gap-4 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-4 lg:auto-rows-[210px] [&::-webkit-scrollbar]:hidden"
         >
           {(spots.data?.items ?? []).slice(0, 8).map((a, i) => {
             const categoryLabel =
               SPOTLIGHTS.find((s) => s.key === spotlight)?.label ?? 'Spotlight';
-            const layout =
-              i === 0
-                ? 'lg:col-span-2 lg:row-span-2'
-                : i === 5
-                  ? 'lg:col-span-2'
-                  : '';
-            const city = a.city ?? 'Jaipur';
+            const layout = "";
+            const city = a.city || '';
             return (
               <li
                 key={a.id}
@@ -449,6 +374,8 @@ export default function Home() {
             ))}
           {spots.isPending && <li className="sr-only">Loading spotlights…</li>}
         </ul>
+        {spots.isError && <p className="notice-error mt-3" role="alert">Could not load places. <button type="button" className="underline" onClick={() => spots.refetch()}>Try again</button></p>}
+        {spots.isSuccess && !spots.data?.items?.length && <p className="muted mt-3 text-sm">No places in this category yet.</p>}
       </section>
 
       {/* Spotlight detail modal (Google map inside) */}
@@ -458,6 +385,38 @@ export default function Home() {
       />
       
 {/* Recently viewed (renders nothing when empty) */}
+      {/* Near Me Section */}
+      {near.data?.items?.length > 0 && (
+        <section aria-labelledby="near-heading">
+          <h2 id="near-heading" className="text-lg font-bold">
+            {geo.isPrecise ? 'Around you right now' : `Around ${geo.fallbackLabel}`}
+          </h2>
+          <ul className="mt-3 flex gap-3 overflow-x-auto pb-2">
+            {near.data.items.map((a) => (
+              <li key={a.id} className="card min-w-52 shrink-0 p-3">
+                <p className="text-sm font-semibold">{a.name}</p>
+                <p className="text-xs text-sand-500">
+                  {km(a.distance_m)} away · {a.avg_visit_min} min visit
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <section className="rounded-2xl border border-sand-200 bg-white p-5 dark:border-ink-600 dark:bg-ink-800 sm:p-7">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Sparkles className="h-7 w-7 text-glow" aria-hidden />
+            <h2 className="text-xl font-bold tracking-tight">Plan your trip with TourMate</h2>
+          </div>
+          <button type="button" className="btn-primary" onClick={() => window.dispatchEvent(new CustomEvent('tourmate:open-assistant'))}>Ask TourMate <ArrowRight className="h-4 w-4" aria-hidden /></button>
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2">
+          {['Find tours under ₹10,000', 'Plan a 3-day trip', 'Find a spiritual tour'].map(prompt => (
+            <button key={prompt} type="button" className="btn-ghost min-h-11 text-left" onClick={() => window.dispatchEvent(new CustomEvent('tourmate:open-assistant', { detail: { prompt } }))}>{prompt} <ArrowRight className="h-4 w-4" aria-hidden /></button>
+          ))}
+        </div>
+      </section>
       <RecentlyViewedTours discountFor={discountFor} />
 
 
