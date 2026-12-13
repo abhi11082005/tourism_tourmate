@@ -37,7 +37,7 @@ const CENTRAL_SUGGESTIONS = [
   'Find a heritage tour',
 ];
 
-export default function AssistantPanel({ tourId, tourTitle }) {
+export default function AssistantPanel({ tourId, tourTitle, requestedPrompt }) {
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState('');
   const [streaming, setStreaming] = useState(false);
@@ -143,6 +143,13 @@ export default function AssistantPanel({ tourId, tourTitle }) {
     },
     [flush, patchLast, shared, streaming, tourId]
   );
+
+  const consumedPrompt = useRef(null);
+  useEffect(() => {
+    if (!requestedPrompt || consumedPrompt.current === requestedPrompt || streaming) return;
+    consumedPrompt.current = requestedPrompt;
+    ask(requestedPrompt.text);
+  }, [requestedPrompt, streaming, ask]);
 
   const shareLocation = () => {
     askedForLocation.current = true;

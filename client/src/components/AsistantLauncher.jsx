@@ -38,7 +38,7 @@ const DEFAULT_DOCK = { edge: 'r', ratio: 1 }; // right edge, bottom of the range
 const clamp = (n, min, max) => Math.min(Math.max(n, min), max);
 
 // Determine dynamic size based on viewport width (36px for mobile, 64px otherwise)
-const getButtonSize = (vpWidth) => (vpWidth < 768 ? 36 : 64);
+const getButtonSize = (vpWidth) => (vpWidth < 768 ? 44 : 56);
 
 // Phones have a fixed bottom tab bar (Layout: min-h-16 plus the home-bar inset).
 // The button and its popup must stay above it or they cover the Trips tab.
@@ -92,6 +92,16 @@ export default function AssistantLauncher({ tourId, tourTitle }) {
   // No tour on screen = the central chatbot; same popup, different wording.
   const label = tourId ? 'Ask the expert' : 'TourMate assistant';
   const [open, setOpen] = useState(false);
+  const [requestedPrompt, setRequestedPrompt] = useState(null);
+  useEffect(() => {
+    if (tourId) return undefined;
+    const openAssistant = (event) => {
+      setOpen(true);
+      if (event.detail?.prompt) setRequestedPrompt({ text: event.detail.prompt });
+    };
+    window.addEventListener('tourmate:open-assistant', openAssistant);
+    return () => window.removeEventListener('tourmate:open-assistant', openAssistant);
+  }, [tourId]);
   const [dock, setDock] = useState(readDock);
   const [dragPos, setDragPos] = useState(null); // {x, y} while dragging, else null
   const [vp, setVp] = useState({ w: window.innerWidth, h: window.innerHeight });
@@ -233,7 +243,7 @@ export default function AssistantLauncher({ tourId, tourTitle }) {
           transformOrigin: `${alignRight ? 'right' : 'left'} ${above ? 'bottom' : 'top'}`,
         }}
       >
-        <AssistantPanel tourId={tourId} tourTitle={tourTitle} />
+        <AssistantPanel tourId={tourId} tourTitle={tourTitle} requestedPrompt={requestedPrompt} />
         <button
           type="button"
           onClick={() => setOpen(false)}

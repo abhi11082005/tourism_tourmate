@@ -66,6 +66,7 @@ export default function DraggableSheet({ state, onState, title, subtitle, peekCo
         onPointerUp={onPointerUp}
         onPointerCancel={() => { drag.current = null; setDragH(null); }}
         onKeyDown={onKeyDown}
+        onClick={e => { if (e.detail === 0) onState(ORDER[(ORDER.indexOf(state) + 1) % ORDER.length]); }}
         className="flex w-full shrink-0 touch-none select-none flex-col items-center gap-1 px-4 pb-2 pt-2 text-left"
       >
         <span className="h-1.5 w-12 rounded-full bg-sand-300 dark:bg-ink-600" aria-hidden />

@@ -1,3 +1,4 @@
+import { useId, useState } from 'react';
 import { Check, X } from 'lucide-react';
 
 /*
@@ -5,8 +6,14 @@ import { Check, X } from 'lucide-react';
  * entries for it, so a tour with no exclusions doesn't show an empty box.
  */
 
+const PREVIEW_COUNT = 4;
+
 function Column({ title, items, tone }) {
+  const [expanded, setExpanded] = useState(false);
+  const listId = useId();
   if (!items.length) return null;
+  const remaining = Math.max(0, items.length - PREVIEW_COUNT);
+  const visibleItems = expanded ? items : items.slice(0, PREVIEW_COUNT);
   const included = tone === 'in';
   const Icon = included ? Check : X;
 
@@ -27,8 +34,8 @@ function Column({ title, items, tone }) {
         </span>
         {title}
       </h3>
-      <ul className="mt-4 space-y-3">
-        {items.map((item, i) => (
+      <ul id={listId} className="mt-4 space-y-3">
+        {visibleItems.map((item, i) => (
           <li key={`${item}-${i}`} className="flex items-start gap-3 text-sm leading-relaxed">
             <Icon
               className={`mt-0.5 h-4 w-4 shrink-0 ${
@@ -40,6 +47,18 @@ function Column({ title, items, tone }) {
           </li>
         ))}
       </ul>
+      {remaining > 0 && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={listId}
+          onClick={() => setExpanded((value) => !value)}
+          className="mt-2 inline-flex min-h-11 items-center rounded text-sm font-semibold underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+        >
+          {expanded ? 'Show less' : `Show ${remaining} more`}
+          <span className="sr-only"> — {title}</span>
+        </button>
+      )}
     </section>
   );
 }
@@ -50,7 +69,7 @@ export default function TourInclusions({ inclusions, exclusions }) {
   if (!included.length && !excluded.length) return null;
 
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
+    <div className="grid items-start gap-3 sm:grid-cols-2">
       <Column title="What's included" items={included} tone="in" />
       <Column title="Not included" items={excluded} tone="out" />
     </div>

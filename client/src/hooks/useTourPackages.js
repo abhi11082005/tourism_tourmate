@@ -14,16 +14,16 @@ export const PAGE_SIZE = 6;
  *   stops once that reaches the server's `total`.
  * - Cards are de-duplicated by id in case a tour is inserted between requests.
  */
-export function useTourPackages({ q, sort }) {
+export function useTourPackages({ q, sort, tourType, maxPrice, maxDays }) {
   const query = useInfiniteQuery({
-    queryKey: ['tour-packages', { q: q ?? '', sort }],
+    queryKey: ['tour-packages', { q: q ?? '', sort, tourType, maxPrice, maxDays }],
     initialPageParam: 0,
     staleTime: 60_000,
     // Same as the old list: keep showing the previous results while a new
     // search/sort loads, instead of flashing skeletons on every keystroke.
     placeholderData: (prev) => prev,
     queryFn: ({ pageParam, signal }) =>
-      api.listTours({ q, sort, limit: PAGE_SIZE, offset: pageParam }, signal),
+      api.listTours({ q, sort, tourType: tourType || undefined, maxPrice: maxPrice || undefined, maxDays: maxDays || undefined, limit: PAGE_SIZE, offset: pageParam }, signal),
     getNextPageParam: (lastPage) => {
       const count = lastPage?.items?.length ?? 0;
       const next = (lastPage?.offset ?? 0) + count;

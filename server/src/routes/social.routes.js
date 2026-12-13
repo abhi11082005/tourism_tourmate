@@ -153,3 +153,27 @@ socialRouter.post(
     res.json(await social.toggleWishlist({ userId: req.user.id, tourId: req.params.tourId }));
   })
 );
+
+
+// Explicit writes are safe to retry; retain POST toggle for older clients.
+socialRouter.put(
+  '/wishlist/:tourId',
+  requireAuth,
+  writeLimiter,
+  validate('params', z.object({ tourId: uuid })),
+  asyncHandler(async (req, res) => {
+    const tour = await queryOne('SELECT 1 FROM tours WHERE id = $1 AND is_published', [req.params.tourId]);
+    if (!tour) throw notFound('Tour not found');
+    res.json(await social.setWishlist({ userId: req.user.id, tourId: req.params.tourId, saved: true }));
+  })
+);
+
+socialRouter.delete(
+  '/wishlist/:tourId',
+  requireAuth,
+  writeLimiter,
+  validate('params', z.object({ tourId: uuid })),
+  asyncHandler(async (req, res) => {
+    res.json(await social.setWishlist({ userId: req.user.id, tourId: req.params.tourId, saved: false }));
+  })
+);

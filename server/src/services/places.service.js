@@ -161,7 +161,8 @@ export async function nearbyPlaces({ lat, lng, radiusMeters, groups, signal, loa
   const merged = settled.flatMap((s) => (s.status === 'fulfilled' ? s.value : []));
 
   const curated = await loadCurated({ lat, lng, radiusMeters, limit: 100 });
-  const { places, droppedAsCurated } = dedupePlaces(merged, curated);
+  const eligibleCurated = curated.filter(c => groups.some(g => ['attractions', 'popular_food', 'rides'].includes(g) && PLACE_GROUPS[g].tourmate === c.category));
+  const { places, droppedAsCurated } = dedupePlaces(merged, eligibleCurated);
 
   places.sort((a, b) => a.straightLineMeters - b.straightLineMeters);
 
@@ -188,7 +189,7 @@ export async function searchPlaces({ query, lat, lng, signal }) {
     { signal }
   );
   const center = { lat, lng };
-  return raw.map((p) => normalizePlace(p, 'attractions', center)).filter((p) => p?.name);
+  return raw.filter(p => p.businessStatus !== 'CLOSED_PERMANENTLY').map(p => normalizePlace(p, null, center)).filter(p => p?.name);
 }
 
 /* --------------------------------------------------------------- details */

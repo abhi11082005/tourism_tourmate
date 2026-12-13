@@ -51,13 +51,12 @@ export function filterPlaces(places, { radiusMeters, minRating = 0, openNow = fa
   const out = places.filter((p) => {
     const d = dist(p);
     if (radiusMeters != null && d != null && d > radiusMeters) return false;
-    if (p.source !== 'google') return true; // curated: no Google fields to filter on
     if (minRating > 0) {
       if (!isNum(p.rating)) { hiddenUnrated += 1; return false; }
       if (p.rating < minRating) return false;
     }
     if (openNow && p.openNow !== true) return false; // unknown hours are not "open"
-    if (maxPrice != null && isNum(p.priceLevel) && p.priceLevel > maxPrice) return false;
+    if (maxPrice != null && (!isNum(p.priceLevel) || p.priceLevel > maxPrice)) return false;
     return true;
   });
   return { places: out, hiddenUnrated };
