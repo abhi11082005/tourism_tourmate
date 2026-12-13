@@ -1,22 +1,119 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="utf-8" />
-    <!-- Mobile-first: no user-scalable=no, pinch-zoom must keep working on maps. -->
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Essential Meta Tags -->
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#12141f" />
+
+    <!-- Primary SEO -->
+    <title>TourMate | AI-Powered Travel Planning & Tour Booking</title>
+
     <meta
       name="description"
-      content="Tour Mate — browse guided tours, check live seat availability and build your own scenic route."
+      content="Discover curated tour packages, explore destinations, check real-time seat availability, plan personalized trips and book your next adventure with TourMate's AI travel assistant."
     />
-    <!-- Warm the TLS handshake for Google Maps tiles/JS. Only a preconnect: the
-         Maps script itself is loaded lazily, when a map first mounts. -->
-    <link rel="preconnect" href="https://maps.googleapis.com" crossorigin />
-    <title>Tour Mate</title>
+
+    <meta name="author" content="TourMate" />
+    <meta name="application-name" content="TourMate" />
+    <meta
+      name="robots"
+      content="index, follow, max-image-preview:large"
+    />
+
+    <!-- Google Search Console Verification -->
+    <meta
+      name="google-site-verification"
+      content="googleb0a9819cda408b5b.html"
+    />
+
+    <!-- Open Graph: WhatsApp, Facebook & LinkedIn -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="TourMate" />
+    <meta property="og:locale" content="en_IN" />
+
+    <meta
+      property="og:title"
+      content="TourMate | Your AI-Powered Travel Companion"
+    />
+
+    <meta
+      property="og:description"
+      content="Explore incredible destinations, discover curated tours, get personalized AI travel recommendations and book your next adventure."
+    />
+
+    <!-- Add after uploading the actual social preview image:
+    <meta
+      property="og:image"
+      content="https://tourism-tourmate.vercel.app/og-image.jpg"
+    />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="TourMate Travel Platform" />
+    -->
+
+    <!-- Twitter / X -->
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <meta
+      name="twitter:title"
+      content="TourMate | AI-Powered Travel Planning"
+    />
+
+    <meta
+      name="twitter:description"
+      content="Discover destinations, plan smarter trips and book tours with your AI-powered travel companion."
+    />
+
+    <!-- Add after uploading the actual social preview image:
+    <meta
+      name="twitter:image"
+      content="https://tourism-tourmate.vercel.app/og-image.jpg"
+    />
+    -->
+
+    <!-- Brand Icons: Enable once files are available in public/
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    -->
+
+    <!-- Performance Optimization -->
+    <link
+      rel="preconnect"
+      href="https://maps.googleapis.com"
+      crossorigin
+    />
+
+    <link
+      rel="dns-prefetch"
+      href="https://maps.gstatic.com"
+    />
+
+    <!-- Website Structured Data -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "TourMate",
+        "alternateName": "Tour Mate",
+        "url": "https://tourism-tourmate.vercel.app/",
+        "description": "An AI-powered travel planning and tour booking platform offering curated tours, destination discovery and personalized travel assistance.",
+        "inLanguage": "en"
+      }
+    </script>
   </head>
+
   <body class="bg-sand-50 text-ink-800 antialiased">
+    <noscript>
+      JavaScript is required to use TourMate.
+      Please enable JavaScript in your browser to explore
+      destinations, plan trips and book tours.
+    </noscript>
+
+    <!-- React Application -->
     <div id="root"></div>
-    
+
+    <!-- Vite Entry Point -->
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
