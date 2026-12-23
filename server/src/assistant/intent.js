@@ -21,6 +21,13 @@ const UUID_RE = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\
 const RECAP_RE =
   /^\s*(what\s*(has\s*|had\s*)?(happen(ed|s|ing)?|went wrong|is going on|now)|what\s+was\s+that|and\s+now|so+|any\s+update|status|why|huh|what\s*\?)[\s?!.]*$/i;
 
+// Broad tour-information questions must never inherit an earlier checkout.
+const INFO_RE = /\b(?:tell me (?:something )?about|(?:tour|trip|package) (?:details|information|overview)|(?:details|information|overview) (?:about|of|on)|(?:ke|ki|ka) (?:baa?re?y?) (?:mein|me|main)|kuch (?:batao|bataye|batana)|jaankari|jankari)\b|(?:के बारे में|के बारे मे|की जानकारी|कुछ बताओ|बताइए|विवरण)/iu;
+const QUOTE_RE = /\b(?:book|reserve|booking|checkout|check out|pay|quote|final (?:price|cost|amount|total)|total (?:price|cost|amount)|how much (?:for|will)|price for|price please|cost please|kitna (?:kharcha|cost|price)|book karna)\b|(?:बुक करना|बुकिंग|भुगतान)/iu;
+// Context continuation is only appropriate for short consent or standalone slot/count
+// inputs, never a new question just because the rules did not recognize it.
+const CONTINUATION_RE = /^\s*(?:(?:yes|yeah|yep|sure|haan|han|ha|ji haan|ok(?:ay)? what happens)|(?:for\s+)?\d{1,2}\s*(?:people|persons?|pax|seats?|adults?|travell?ers?|tickets?|log|of us)|(?:for|on)\s+\d{1,2}(?:st|nd|rd|th)?(?:\s+[a-z]+(?:\s+\d{4})?)?|(?:on\s+)?\d{4}-\d{2}-\d{2}|(?:this|next) weekend|today|tomorrow|हाँ|हां)[\s?!.]*$/iu;
+
 const RULES = {
   booking: /\b(book|booking|reserve|quote|checkout|check out|total (cost|price|amount)|final (price|cost|amount|total)|how much (for|will)|price for|pay)\b/i,
   live: /\b(seats?|availab\w*|sold out|full|offers?|discounts?|coupons?|deals?|sale|dates?|departures?|when (is|are|can))\b/i,
@@ -114,6 +121,10 @@ export function heuristicClassify(question, { tourId = null } = {}) {
   if (personal && /\brefund\b/i.test(question) && !/\bpolicy\b/i.test(question)) return { intent: 'refund_status', confidence: 0.95 };
   if (personal && /\bcancel\w*\b/i.test(question) && !/\bpolicy\b/i.test(question)) return { intent: 'cancellation', confidence: 0.95 };
   const hits = ['booking', 'live', 'discover', 'rag'].filter((k) => RULES[k].test(question));
+  if (INFO_RE.test(question) && !QUOTE_RE.test(question) && !RULES.live.test(question)) {
+    return RULES.rag.test(question) ? { intent: 'rag', confidence: 0.9 } : { intent: 'tour_info', confidence: 0.95 };
+  }
+  if (!hits.length && QUOTE_RE.test(question)) return { intent: 'booking', confidence: 0.9 };
 
   if (hits.length === 1) return { intent: hits[0], confidence: 0.9 };
 
@@ -131,6 +142,7 @@ const llmAnswer = z.object({ intent: z.enum(INTENTS) });
 const CLASSIFIER_PROMPT =
   'Classify the traveller message for a tour-booking assistant. Reply with JSON: {"intent": X} ' +
   'where X is one of: discover (find/compare/recommend tours or nearby places), ' +
+  'tour_info (general information, overview or details about a tour or destination, including Hindi/Hinglish), ' +
   'rag (what a tour includes, itinerary, policies, food, refunds), ' +
   'live (seat availability, dates, offers, discounts), ' +
   'booking (price quote, booking, checkout status), cancellation (cancel existing booking), refund_status (personal refund status), reschedule (change existing travel date), compare (compare tours), smalltalk (greetings/thanks).';
@@ -149,11 +161,12 @@ export async function classifyIntent({ question, context, history = [], memory =
 
   // "yes", "ok what happens", "for 2 people": nothing in the words says what is meant,
   // so carry on with what the conversation was just about.
-  const previous = [...history].reverse().find((m) => m.role === 'assistant' && m.intent)?.intent;
-  if ((entities.bookingId || entities.bookingRef) && ['cancellation','refund_status','reschedule'].includes(previous) && guess.confidence < 0.7) {
+  const previous = [...history].reverse().find((m) => m.role === 'assistant' && m.intent)?.intent ?? memory?.lastIntent;
+  const current = extractEntities(question, now);
+  if ((current.bookingId || current.bookingRef) && ['cancellation','refund_status','reschedule'].includes(previous) && guess.confidence < 0.7 && !INFO_RE.test(question)) {
     return { intent: previous, entities, source: 'context' };
   }
-  if (guess.confidence < 0.5 && previous && previous !== 'smalltalk') {
+  if (guess.confidence < 0.5 && previous && previous !== 'smalltalk' && CONTINUATION_RE.test(question)) {
     return { intent: previous, entities, source: 'context' };
   }
 
@@ -171,9 +184,17 @@ export async function classifyIntent({ question, context, history = [], memory =
       },
     ]);
     const parsed = llmAnswer.safeParse(JSON.parse(raw));
-    if (parsed.success) return { intent: parsed.data.intent, entities, source: 'llm' };
+    if (parsed.success) {
+      // A model cannot open a quote on vague or purely informational text. Explicit
+      // booking language or an already-validated follow-up is required.
+      if (parsed.data.intent === 'booking' && !QUOTE_RE.test(question) && !current.bookingId && !current.bookingRef) {
+        return { intent: guess.intent === 'booking' ? 'discover' : guess.intent, entities, source: 'rules' };
+      }
+      return { intent: parsed.data.intent, entities, source: 'llm' };
+    }
   } catch {
     // Timeout, 429, bad JSON — the rules' guess is good enough to keep going.
   }
   return { intent: guess.intent, entities, source: 'rules' };
 }
+

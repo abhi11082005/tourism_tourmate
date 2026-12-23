@@ -19,6 +19,35 @@ const card = (t) => ({
 export function discoveryTools(deps) {
   return [
     {
+      // Information only: current published overview + catalogue cards, no booking call.
+      name: 'tour_overview', group: 'discovery',
+      async run(ctx, { term } = {}) {
+        let rows = [];
+        if (ctx.tourId) {
+          const row = await deps.db.queryOne(
+            `SELECT id, title, slug, tour_type, base_price, duration_days, duration_nights, overview
+               FROM tours WHERE id = $1 AND is_published`,
+            [ctx.tourId]
+          );
+          if (row) rows = [row];
+        } else if (term) {
+          const found = await deps.tours.listTours({ q: term, limit: 5 });
+          rows = found.items;
+        } else {
+          return { data: { needsTour: true } };
+        }
+        const tours = rows.map(card);
+        const overviews = rows.slice(0, 3).map(t => ({
+          title: t.title,
+          text: typeof t.overview === 'string' ? t.overview : (typeof t.teaser === 'string' ? t.teaser : ''),
+        }));
+        return {
+          data: { overviewRequest: true, tours, overviews, ...(!ctx.tourId || !rows.length ? { chooseTour: true } : {}), ...(term && !rows.length ? { noMatchForTerm: term } : {}) },
+          ui: tours.length ? [{ type: 'tour_cards', tours }] : [],
+        };
+      },
+    },
+    {
       name: 'compare_tours', group: 'discovery',
       async run(_ctx, { terms = [] } = {}) {
         const explicit = terms.length >= 2;
@@ -137,3 +166,4 @@ export function discoveryTools(deps) {
     },
   ];
 }
+
