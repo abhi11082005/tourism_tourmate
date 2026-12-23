@@ -50,25 +50,24 @@ export default function Overview() {
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat label="Upcoming" value={s.upcomingTrips} hint="confirmed trips" to="/dashboard/trips" />
-        <Stat label="Completed" value={s.pastTrips} hint="trips taken" to="/dashboard/trips" />
-        <Stat label="Saved" value={s.savedCount} hint="wishlisted tours" to="/dashboard/saved" />
+        <Stat label="Upcoming trips" value={s.upcomingTrips} to="/dashboard/trips" />
+        <Stat label="Completed trips" value={s.pastTrips} to="/dashboard/trips" />
+        <Stat label="Saved tours" value={s.savedCount} to="/dashboard/saved" />
         <Stat
-          label="Reviews"
+          label="Reviews & comments"
           value={s.reviewCount + s.commentCount}
-          hint="reviews & comments"
           to="/dashboard/reviews"
         />
-        <Stat label="Spent" value={inr(s.lifetimeSpend)} hint="lifetime, confirmed" to="/dashboard/payments" />
-        <Stat label="Refunded" value={inr(s.refundedTotal)} hint="back to you" to="/dashboard/payments" />
-        <Stat label="Open tickets" value={s.openTickets} hint="with support" to="/dashboard/support" />
-        <Stat label="Held seats" value={s.liveHolds} hint="awaiting payment" to="/dashboard/trips" />
+        <Stat label="Confirmed spend" value={inr(s.lifetimeSpend)} to="/dashboard/payments" />
+        <Stat label="Refunded" value={inr(s.refundedTotal)} to="/dashboard/payments" />
+        <Stat label="Open tickets" value={s.openTickets} to="/dashboard/support" />
+        <Stat label="Active holds" value={s.liveHolds} to="/dashboard/trips" />
       </div>
 
       {/* A live hold expires in minutes, so it outranks everything else here. */}
       {hold && (
         <section className="card border-amber-300 p-4 dark:border-amber-500/40">
-          <h2 className="font-bold">Seats are being held for you</h2>
+          <h2 className="font-bold">Awaiting payment</h2>
           <p className="muted mt-1 text-sm">
             {hold.tourTitle} · {longDate(hold.bookingDate)} · {inr(hold.totalAmount)}
           </p>
@@ -120,7 +119,6 @@ export default function Overview() {
           <div className="mt-2">
             <Empty
               title="No trips booked yet"
-              hint="Browse as long as you like — you only need to pay when you are ready."
               actionTo="/"
               actionLabel="Find a tour"
             />
@@ -139,7 +137,7 @@ export default function Overview() {
           <Loading label="Loading your reviews…" />
         ) : recent.length === 0 ? (
           <p className="muted mt-2 text-sm">
-            Nothing written yet. Reviews you leave on a tour show up here.
+            No recent activity.
           </p>
         ) : (
           <ul className="mt-2 space-y-2">

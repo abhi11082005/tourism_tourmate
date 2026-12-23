@@ -55,17 +55,13 @@ export default function Documents() {
 
   return (
     <div className="space-y-4">
-      <SectionHeader
-        title="Tickets & invoices"
-        hint="PDFs are built when you ask for them, so they always match the current state of the booking."
-      />
+      <SectionHeader title="Tickets & invoices" />
 
       <ErrorNote error={error} />
 
       {items.length === 0 ? (
         <Empty
           title="No documents yet"
-          hint="Once a booking is paid for, its ticket and invoice appear here."
           actionTo="/"
           actionLabel="Find a tour"
         />
@@ -116,10 +112,6 @@ export default function Documents() {
         </ul>
       )}
 
-      <p className="faint text-xs">
-        Trouble opening a PDF? Check that your browser is not blocking downloads for this site, then
-        try again — nothing is deducted or changed by downloading a document.
-      </p>
     </div>
   );
 }

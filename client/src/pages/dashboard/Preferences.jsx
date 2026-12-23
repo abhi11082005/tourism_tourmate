@@ -54,15 +54,12 @@ export default function Preferences() {
 
   return (
     <div className="space-y-6">
-      <SectionHeader
-        title="Preferences"
-        hint="Applied everywhere you are signed in. Saved as you change them."
-      />
+      <SectionHeader title="Preferences" />
 
       <ErrorNote error={save.error} />
 
       <section className="card space-y-4 p-4">
-        <Row label="Appearance" hint="Follows your device when set to system.">
+        <Row label="Appearance">
           <Segmented
             name="theme"
             value={prefs.theme}
@@ -78,7 +75,7 @@ export default function Preferences() {
           />
         </Row>
 
-        <Row label="Currency" hint="Prices are charged in INR; this only changes display.">
+        <Row label="Currency" hint="Payments are charged in INR.">
           <Segmented
             name="currency"
             value={prefs.currency}
@@ -92,7 +89,7 @@ export default function Preferences() {
           />
         </Row>
 
-        <Row label="Distance" hint="Used for “near me” results and route summaries.">
+        <Row label="Distance">
           <Segmented
             name="distanceUnit"
             value={prefs.distanceUnit}
@@ -104,7 +101,7 @@ export default function Preferences() {
           />
         </Row>
 
-        <Row label="Language" hint="Interface language and date formatting.">
+        <Row label="Language">
           <select
             className="field max-w-48"
             value={prefs.locale}
@@ -118,12 +115,7 @@ export default function Preferences() {
       </section>
 
       <section className="card space-y-3 p-4">
-        <div>
-          <h2 className="font-bold">Travel moods</h2>
-          <p className="muted text-sm">
-            Pick a few and the map will route you through places that match. Up to 12.
-          </p>
-        </div>
+        <h2 className="font-bold">Travel moods</h2>
         <ul className="flex flex-wrap gap-2">
           {MOODS.map((mood) => {
             const on = prefs.moods.includes(mood);
@@ -148,12 +140,7 @@ export default function Preferences() {
       </section>
 
       <section className="card space-y-3 p-4">
-        <div>
-          <h2 className="font-bold">Notifications</h2>
-          <p className="muted text-sm">
-            Booking confirmations are always sent by email — that one is your receipt.
-          </p>
-        </div>
+        <h2 className="font-bold">Notifications</h2>
         {[
           ['email', 'Trip reminders by email'],
           ['whatsapp', 'Invoices and reminders on WhatsApp'],
@@ -170,7 +157,7 @@ export default function Preferences() {
           </label>
         ))}
         <p className="faint text-xs">
-          Delivery is not wired up yet — these choices are stored and honoured once it is.
+          Notification delivery is not active yet.
         </p>
       </section>
     </div>

@@ -20,7 +20,7 @@ const MODULES = [
   { to: '/dashboard', label: 'Overview', end: true },
   { to: '/dashboard/profile', label: 'Profile' },
   { to: '/dashboard/trips', label: 'My trips', badge: 'liveHolds' },
-  { to: '/dashboard/saved', label: 'Saved trips', badge: 'savedCount' },
+  { to: '/dashboard/saved', label: 'Saved tours', badge: 'savedCount' },
   { to: '/dashboard/reviews', label: 'Reviews' },
   { to: '/dashboard/documents', label: 'Tickets & invoices' },
   { to: '/dashboard/payments', label: 'Payments & refunds' },
@@ -49,19 +49,11 @@ export default function Dashboard() {
   const summary = data?.summary;
 
   const firstName = (user?.fullName ?? '').trim().split(/\s+/)[0] || 'traveller';
-  // Only `home` carries a city name; `lastLocation` is coordinates plus a source.
-  const where = user?.home?.city;
 
   return (
     <div className="space-y-5">
       <header>
-        <p className="faint text-xs uppercase tracking-wide">Personal dashboard</p>
         <h1 className="text-2xl font-black">Hello, {firstName}</h1>
-        <p className="muted text-sm">
-          {where
-            ? `Suggestions are tuned to ${where}. Everything about your trips lives here.`
-            : 'Everything about your trips, documents and account lives here.'}
-        </p>
       </header>
 
       <div className="lg:flex lg:items-start lg:gap-6">

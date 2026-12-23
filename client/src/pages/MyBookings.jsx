@@ -66,24 +66,20 @@ export default function MyBookings() {
 
   return (
     <div className="space-y-6">
-      <SectionHeader
-        title="My trips"
-        hint="Every booking, invoice reference and departure date."
-      />
+      <SectionHeader title="My trips" />
 
       <ErrorNote error={error} />
 
       {empty && (
         <Empty
-          title="You haven't booked anything yet"
-          hint="Browse as long as you like — an account is only needed at the payment step."
+          title="No trips booked yet"
           actionTo="/"
           actionLabel="Find a tour"
         />
       )}
 
       {groups.pending.length > 0 && (
-        <Group title="Waiting on payment" hint="Seats are only held for a few minutes.">
+        <Group title="Awaiting payment" hint="Seat holds expire shortly.">
           {groups.pending.map((b) => (
             <BookingRow key={b.id} booking={b}>
               <Link to={`/checkout/${b.id}`} className="btn-primary">
@@ -95,7 +91,7 @@ export default function MyBookings() {
       )}
 
       {groups.upcoming.length > 0 && (
-        <Group title="Coming up">
+        <Group title="Upcoming trips">
           {groups.upcoming.map((b) => (
             <BookingRow key={b.id} booking={b}>
               <Link to="/dashboard/documents" className="btn-ghost">
@@ -118,7 +114,7 @@ export default function MyBookings() {
       )}
 
       {groups.past.length > 0 && (
-        <Group title="Earlier trips">
+        <Group title="Past trips">
           {groups.past.map((b) => (
             <BookingRow key={b.id} booking={b}>
               <Link to={`/tours/${b.tourSlug}`} className="btn-ghost">

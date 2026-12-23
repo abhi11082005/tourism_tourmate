@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api.js';
 import { inr, longDate, stamp } from '../../lib/format.js';
-import { Empty, ErrorNote, Loading, SectionHeader, StatusChip, humanStatus } from '../../components/ui.jsx';
+import { Empty, ErrorNote, Loading, SectionHeader, StatusChip } from '../../components/ui.jsx';
 
 /*
  * Payment & refund tracking. One row per gateway attempt, newest first — a failed
@@ -16,14 +16,6 @@ import { Empty, ErrorNote, Loading, SectionHeader, StatusChip, humanStatus } fro
  * Amounts arrive as strings from Postgres NUMERIC and are formatted, never
  * summed here — the server's totals are the ones that reconcile.
  */
-
-const EXPLAIN = {
-  INITIATED: 'Started but not completed. If money left your account it will be returned automatically.',
-  AUTHORIZED: 'Approved by your bank, being captured now.',
-  CAPTURED: 'Paid in full.',
-  FAILED: 'Not charged. Your bank may still show a temporary hold for a day or two.',
-  REFUNDED: 'Returned to the original payment method.',
-};
 
 export default function Payments() {
   const { data, isPending, isError, error } = useQuery({
@@ -39,15 +31,11 @@ export default function Payments() {
 
   return (
     <div className="space-y-4">
-      <SectionHeader
-        title="Payments & refunds"
-        hint="Every attempt against your account, including the ones that did not go through."
-      />
+      <SectionHeader title="Payments & refunds" />
 
       {payments.length === 0 ? (
         <Empty
           title="No transactions yet"
-          hint="You can browse and plan without paying — an account is only needed at checkout."
           actionTo="/"
           actionLabel="Find a tour"
         />
@@ -75,7 +63,6 @@ export default function Payments() {
                 </div>
               </div>
 
-              <p className="muted mt-2 text-sm">{EXPLAIN[p.status] ?? humanStatus(p.status)}</p>
 
               {p.failureReason && (
                 <p className="notice-error mt-2 text-sm">Bank response: {p.failureReason}</p>
@@ -84,16 +71,13 @@ export default function Payments() {
               {p.refund && (
                 <div className="mt-3 rounded-xl bg-sky-50 p-3 text-sm dark:bg-sky-500/10">
                   <p className="font-semibold">Refunded {inr(p.refund.amount)}</p>
-                  <p className="muted mt-0.5 text-xs">
-                    {p.refund.at ? `Processed ${stamp(p.refund.at)}. ` : ''}
-                    Typically 5–7 working days to appear on your statement.
-                    {p.refund.reference && (
-                      <>
-                        {' '}
-                        Reference <span className="font-mono">{p.refund.reference}</span>.
-                      </>
-                    )}
-                  </p>
+                  {(p.refund.at || p.refund.reference) && (
+                    <p className="muted mt-0.5 text-xs">
+                      {p.refund.at && `Processed ${stamp(p.refund.at)}`}
+                      {p.refund.at && p.refund.reference && ' · '}
+                      {p.refund.reference && <>Reference <span className="font-mono">{p.refund.reference}</span></>}
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -112,8 +96,7 @@ export default function Payments() {
               */}
               {p.status === 'CAPTURED' && !p.signatureVerified && (
                 <p className="notice-error mt-2 text-xs">
-                  This payment has not passed signature verification. It is being reviewed — please
-                  contact support before travelling.
+                  Payment verification pending. Contact support before travelling.
                 </p>
               )}
 
@@ -128,7 +111,7 @@ export default function Payments() {
                   state={{ bookingId: p.booking.id, category: p.refund ? 'REFUND' : 'PAYMENT' }}
                   className="underline"
                 >
-                  Question about this payment
+                  Get payment support
                 </Link>
               </p>
             </li>
