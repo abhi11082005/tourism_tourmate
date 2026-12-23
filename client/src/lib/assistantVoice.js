@@ -8,7 +8,7 @@ export const MAX_ASSISTANT_DRAFT = 500;
 
 export function getSpeechRecognition(scope = typeof window === 'undefined' ? undefined : window) {
   if (!scope || scope.isSecureContext === false) return null;
-  return scope.SpeechRecognition || scope.webkitSpeechRecognition || null;
+  return [scope.SpeechRecognition, scope.webkitSpeechRecognition].find((api) => typeof api === 'function') || null;
 }
 
 export function voiceErrorMessage(code) {
@@ -26,6 +26,10 @@ export function voiceErrorMessage(code) {
       return 'Voice recognition needs a working connection. Try again or type your question.';
     case 'language-not-supported':
       return 'This voice language is not available in your browser. Try the other language or type.';
+    case 'start-timeout':
+      return 'Microphone start timed out. Check microphone permission and try again.';
+    case 'stop-timeout':
+      return 'Voice transcription timed out. Review the text before sending or try again.';
     case 'aborted':
       return '';
     default:
@@ -82,7 +86,9 @@ export function createAssistantVoice({ Recognition, onDraft, onPhase, onError })
     try {
       // stop() attempts to return a final transcript from the recorded audio.
       current.timer = setTimeout(() => {
-        if (session === current) release(current, true);
+        if (session !== current || current.phase !== 'stopping') return;
+        release(current, true);
+        onError(voiceErrorMessage('stop-timeout'));
       }, 5000);
       current.recognition.stop();
     } catch (err) {
@@ -114,16 +120,21 @@ export function createAssistantVoice({ Recognition, onDraft, onPhase, onError })
       const isCurrent = () => session === current;
 
       recognition.onstart = () => {
-        if (!isCurrent()) return;
+        if (!isCurrent() || current.phase !== 'starting') return;
+        clearTimeout(current.timer);
         current.phase = 'listening';
+        // Bound a single recording session, even in continuous mode. A stale
+        // deadline must never stop the next session.
+        current.timer = setTimeout(() => {
+          if (isCurrent() && current.phase === 'listening') stop();
+        }, 60000);
         onPhase('listening');
-        // Bound a single recording session, even in continuous mode.
-        current.timer = setTimeout(stop, 60000);
       };
       recognition.onresult = (event) => {
         if (!isCurrent()) return;
         const next = composeVoiceDraft(base, event.results);
-        if (next !== base) current.heard = true;
+        current.heard = next !== base;
+        if (current.heard) onError('');
         onDraft(next);
         if (next.length >= MAX_ASSISTANT_DRAFT) stop();
       };
@@ -141,6 +152,13 @@ export function createAssistantVoice({ Recognition, onDraft, onPhase, onError })
         release(current);
         if (!current.heard) onError(voiceErrorMessage('no-speech'));
       };
+      // Some browsers never dispatch start or error after the permission prompt.
+      // End the stalled session without losing any typed or dictated text.
+      current.timer = setTimeout(() => {
+        if (!isCurrent() || current.phase !== 'starting') return;
+        release(current, true);
+        onError(voiceErrorMessage('start-timeout'));
+      }, 30000);
       onPhase('starting');
       recognition.start();
     } catch (err) {
