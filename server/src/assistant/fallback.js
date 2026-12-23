@@ -15,7 +15,9 @@ export function fallbackAnswer(state) {
       const need = { choose_tour: 'which tour you want', provide_date: 'a travel date', share_location: 'your location', provide_booking_id: 'the booking reference', provide_coupon: 'the coupon code', sign_in: 'you to sign in' }[m.pendingAction] ?? 'one more detail';
       return `I am waiting for ${need}${m.selectedTourName ? ` to continue with ${m.selectedTourName}` : ''}.`;
     }
-    if (m?.selectedTourName) return `We were looking at ${m.selectedTourName}${m.travelDate ? ` for ${m.travelDate.from}` : ''}. Ask me for seats, a price or offers whenever you are ready.`;
+    if (m?.lastStatus === 'failed' || m?.lastStatus === 'unavailable') return 'The last lookup could not be verified. You can ask me to check again.';
+    const tourName = state.tour?.title ?? m?.selectedTourName;
+    if (tourName) return `We were discussing ${tourName}${m?.travelDate ? ` for ${m.travelDate.from}` : ''}. Ask me for current seats, pricing or offers whenever you are ready.`;
     return 'Nothing is pending yet. Ask me about tours, seats, prices or offers.';
   }
   const down = state.toolResults.find((t) => t.status === 'unavailable');

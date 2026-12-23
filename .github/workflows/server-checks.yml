@@ -30,4 +30,5 @@ jobs:
           cache-dependency-path: server/package-lock.json
       - run: npm ci
       - run: npm run check
-      - run: npm test
+      # Exclude the standalone Railway connection diagnostic from unit tests.
+      - run: node --test test/*.test.js

@@ -160,8 +160,8 @@ test('seat count and date carry over: "for 2 people" after booking on a date', a
   assert.equal(r.quote.date, DEPART);
 });
 
-test('"yes" and "what happen" continue the previous topic instead of starting a new search', async () => {
-  for (const q of ['yes', 'what happen', 'ok what happens']) {
+test('"yes" and contextual consent continue the previous topic instead of starting a new search', async () => {
+  for (const q of ['yes', 'ok what happens']) {
     const r = await turn({
       question: q,
       context: { focusTourId: PINK },
@@ -170,6 +170,19 @@ test('"yes" and "what happen" continue the previous topic instead of starting a 
     assert.equal(r.state.intent, 'booking', q);
     assert.ok(r.quote, `${q} -> a price card`);
   }
+});
+
+test('an explicit recap does not silently generate another quote or invent a price', async () => {
+  const r = await turn({
+    question: 'what happen',
+    context: { focusTourId: PINK },
+    history: [{ role: 'assistant', content: 'Want me to price it?', intent: 'booking' }],
+  });
+  assert.equal(r.state.intent, 'followup');
+  assert.equal(r.called('quote'), false);
+  assert.match(r.state.answer, /We were discussing Pink City Heritage Trail/);
+  assert.ok(!r.state.answer.includes('₹'));
+  assert.deepEqual(r.state.sources, []);
 });
 
 test('"yes" with no history at all still answers (shows tours) rather than failing', async () => {
