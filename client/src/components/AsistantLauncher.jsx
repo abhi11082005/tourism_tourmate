@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import AssistantPanel from './AssistantPanel.jsx';
+import { assistantPopupLayout } from '../lib/assistantLayout.js';
 
 /*
  * Floating round button. Click it and the "Ask the expert" chat opens as a
@@ -28,9 +29,6 @@ const MARGIN = 16; // gap from the left / right / bottom screen edge
 const HEADER_H = 80; // height of the site header the button must stay below
 const TOP_LIMIT = HEADER_H + 8; // lowest-up position (top of the button)
 const DRAG_THRESHOLD = 6; // px of movement before a press counts as a drag
-const POPUP_GAP = 12;
-const POPUP_MAX_H = 480; // 30rem
-const POPUP_MAX_W = 384; // 24rem
 const STORAGE_KEY = 'tourmate.assistant.dock';
 const EDGES = ['l', 'r']; // anything else saved by an older version is ignored
 const DEFAULT_DOCK = { edge: 'r', ratio: 1 }; // right edge, bottom of the range
@@ -104,7 +102,8 @@ export default function AssistantLauncher({ tourId, tourTitle }) {
   }, [tourId]);
   const [dock, setDock] = useState(readDock);
   const [dragPos, setDragPos] = useState(null); // {x, y} while dragging, else null
-  const [vp, setVp] = useState({ w: window.innerWidth, h: window.innerHeight });
+  const readViewport = () => ({ w: window.innerWidth, h: window.innerWidth < 768 ? Math.round(window.visualViewport?.height ?? window.innerHeight) : window.innerHeight });
+  const [vp, setVp] = useState(readViewport);
 
   const rootRef = useRef(null);
   const dragRef = useRef(null);
@@ -112,9 +111,10 @@ export default function AssistantLauncher({ tourId, tourTitle }) {
   const justDraggedRef = useRef(false);
 
   useEffect(() => {
-    const onResize = () => setVp({ w: window.innerWidth, h: window.innerHeight });
+    const onResize = () => setVp(readViewport());
     window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    window.visualViewport?.addEventListener('resize', onResize);
+    return () => { window.removeEventListener('resize', onResize); window.visualViewport?.removeEventListener('resize', onResize); };
   }, []);
 
   useEffect(() => {
@@ -202,16 +202,7 @@ export default function AssistantLauncher({ tourId, tourTitle }) {
 
   const target = dragPos ?? dockXY(dock, vp, size);
 
-  // Popup geometry: open on the side with more room, aligned toward the screen
-  // centre, and sized so it stays below the header and inside the viewport.
-  const spaceAbove = target.y - TOP_LIMIT - POPUP_GAP;
-  const spaceBelow = vp.h - (target.y + size) - MARGIN - bottomInset(vp.w) - POPUP_GAP;
-  const above = spaceAbove >= spaceBelow;
-  const popupH = Math.min(POPUP_MAX_H, Math.max(above ? spaceAbove : spaceBelow, 200));
-  const popupW = Math.min(POPUP_MAX_W, vp.w - MARGIN * 2);
-  const alignRight = target.x + size / 2 > vp.w / 2;
-  const rawLeft = alignRight ? target.x + size - popupW : target.x;
-  const popupLeft = clamp(rawLeft, MARGIN, Math.max(MARGIN, vp.w - popupW - MARGIN)) - target.x;
+  const popupLayout = assistantPopupLayout({ vp, target, size });
 
   return (
     <div
@@ -233,15 +224,7 @@ export default function AssistantLauncher({ tourId, tourTitle }) {
         className={`absolute transition duration-200 ${
           open ? 'scale-100 opacity-100' : 'pointer-events-none invisible scale-95 opacity-0'
         }`}
-        style={{
-          width: popupW,
-          height: popupH,
-          left: popupLeft,
-          ...(above
-            ? { bottom: '100%', marginBottom: POPUP_GAP }
-            : { top: '100%', marginTop: POPUP_GAP }),
-          transformOrigin: `${alignRight ? 'right' : 'left'} ${above ? 'bottom' : 'top'}`,
-        }}
+        style={popupLayout}
       >
         <AssistantPanel tourId={tourId} tourTitle={tourTitle} requestedPrompt={requestedPrompt} />
         <button
@@ -249,7 +232,7 @@ export default function AssistantLauncher({ tourId, tourTitle }) {
           onClick={() => setOpen(false)}
           aria-label="Close chat"
           tabIndex={open ? 0 : -1}
-          className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-full text-lg leading-none text-ink-700 hover:bg-sand-100 dark:text-sand-300 dark:hover:bg-ink-700"
+          className="absolute right-2 top-2 grid h-11 w-11 place-items-center rounded-full text-lg leading-none text-ink-700 hover:bg-sand-100 dark:text-sand-300 dark:hover:bg-ink-700"
         >
           ×
         </button>
