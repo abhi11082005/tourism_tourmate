@@ -29,4 +29,6 @@ export const AssistantState = Annotation.Root({
   /** Conversation state (selected tour, date, travellers, pending question); stored on the conversation. */
   memory: Annotation(),
   answer: Annotation(),
+  sources: Annotation(),
 });
+

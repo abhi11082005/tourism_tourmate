@@ -3,7 +3,6 @@ import { z } from 'zod';
 import rateLimit from 'express-rate-limit';
 import { validate, asyncHandler } from '../middleware/index.js';
 import { optionalAuth } from '../middleware/auth.js';
-import { answerStream } from '../services/rag.service.js';
 import { queryOne } from '../db/pool.js';
 import { HttpError, notFound } from '../utils/httpError.js';
 import { env } from '../config/env.js';
@@ -50,16 +49,33 @@ assistantRouter.post(
     ]);
     if (!tour) throw notFound('Tour not found');
 
-    // Client may vanish mid-stream; stop writing when it does.
-    req.on('close', () => res.destroyed || res.end());
-
-    await answerStream({ tourId: req.body.tourId, question: req.body.question, res });
+    // Keep the legacy SSE contract, but use the same guarded graph as /chat.
+    const graph = await getGraph();
+    const controller = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) controller.abort(); });
+    openSse(res);
+    try {
+      await graph.invoke(
+        { question: req.body.question, history: [], context: { tourId: req.body.tourId, user: req.user ?? null } },
+        { configurable: { signal: controller.signal, emit: (event, data) => {
+          if (event === 'token' || event === 'sources') sendEvent(res, event, data);
+        } } }
+      );
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        logger.error({ err }, 'assistant ask failed');
+        sendEvent(res, 'error', { message: 'Assistant unavailable' });
+      }
+    } finally {
+      sendEvent(res, 'done', {});
+      res.end();
+    }
   })
 );
 
 /* ------------------------------------------------------------------ /chat
  * Central assistant (LangGraph). One endpoint for every page; the optional
- * `tourId` says which tour the traveller is looking at. /ask above is unchanged.
+ * `tourId` says which tour the traveller is looking at. /ask uses the same grounded graph.
  *
  *   auth        optionalAuth — guests may chat, signed-in users own their history
  *   ownership   conversationId must belong to the caller (user id, or guest key)
@@ -194,7 +210,7 @@ assistantRouter.post(
         role: 'assistant',
         content: state.answer ?? '',
         intent: state.intent,
-        toolCalls: state.toolResults.map(({ name, group, ok }) => ({ name, group, ok })),
+        toolCalls: state.toolResults.map(({ name, group, ok }) => ({ name, group, ok, sources: (state.sources ?? []).filter(s => s.tool === name) })),
       }).catch((err) => logger.error({ err }, 'assistant: could not store reply'));
     } catch (err) {
       if (!controller.signal.aborted) {
@@ -227,7 +243,8 @@ assistantRouter.post(
     const messages = await recentMessages(conversation.id, 50);
     res.json({
       conversationId: conversation.id,
-      messages: messages.map(({ role, content, created_at }) => ({ role, text: content, at: created_at })),
+      messages: messages.map(({ role, content, created_at, tool_calls }) => ({ role, text: content, at: created_at, sources: role === 'assistant' && Array.isArray(tool_calls) ? tool_calls.flatMap(t => Array.isArray(t.sources) ? t.sources : []) : [] })),
     });
   })
 );
+

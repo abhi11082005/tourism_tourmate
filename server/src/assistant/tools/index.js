@@ -54,11 +54,13 @@ export function selectTools({ intent, entities, question, context }) {
     }
 
     case 'rag': {
-      const picks = [{ name: 'tour_knowledge', args: { question } }];
-      if (/\b(refund|cancel\w*|polic\w*|includ\w*|exclu\w*)\b/i.test(question)) {
-        picks.push({ name: 'tour_policies', args: {} });
+      // Structured policy information is always read from the catalogue, not
+      // from old embeddings. Other descriptive questions use RAG.
+      if (/\b(refund|cancel\w*|polic\w*|includ\w*|exclu\w*)\b/i.test(question) &&
+          !/\bitinerary\b/i.test(question)) {
+        return [{ name: 'tour_policies', args: {} }];
       }
-      return picks;
+      return [{ name: 'tour_knowledge', args: { question } }];
     }
 
     case 'live': {
@@ -114,3 +116,4 @@ export function searchTerm(question) {
     .trim();
   return cleaned.length >= 3 ? cleaned : undefined;
 }
+

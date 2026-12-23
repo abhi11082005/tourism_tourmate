@@ -2,8 +2,7 @@ import { env } from '../config/env.js';
 
 /*
  * Minimal OpenAI-compatible chat client for the providers the app already
- * supports (Groq, Gemini). Kept separate from rag.service.js so the legacy
- * /assistant/ask path is untouched.
+ * supports (Groq, Gemini). Used for intent classification and evidence selection.
  */
 
 const ENDPOINTS = {
@@ -32,11 +31,12 @@ export function createLlm({ fetchImpl = (...a) => fetch(...a), streamTimeoutMs =
     'content-type': 'application/json',
   };
 
-  async function completeJson(messages, { timeoutMs = 1500 } = {}) {
+  async function completeJson(messages, { timeoutMs = 1500, signal } = {}) {
+    const limit = AbortSignal.timeout(timeoutMs);
     const res = await fetchImpl(url, {
       method: 'POST',
       headers,
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: signal ? AbortSignal.any([signal, limit]) : limit,
       body: JSON.stringify({
         model: env.LLM_MODEL,
         messages,
@@ -113,3 +113,4 @@ export function createLlm({ fetchImpl = (...a) => fetch(...a), streamTimeoutMs =
 
   return { configured, completeJson, stream };
 }
+

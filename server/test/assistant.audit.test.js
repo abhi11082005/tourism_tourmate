@@ -217,7 +217,7 @@ test('graph: an invalid date asks again and calls no inventory service', async (
   const r = await ask(g, 'is there a seat on 2026-02-31?');
   assert.equal(r.state.toolResults[0].status, STATUS.NEEDS_INPUT);
   assert.equal(g.calls.length, 0, 'the database is never asked about a date that does not exist');
-  assert.match(g.prompts[0], /not a real calendar date/);
+  assert.match(r.state.answer, /not a real calendar date/);
   assert.equal(r.state.memory.travelDate, null);
 });
 
@@ -225,7 +225,7 @@ test('graph: a past date is refused with a reason', async () => {
   const g = graphWith();
   const r = await ask(g, 'book on 2020-01-05');
   assert.equal(g.calls.length, 0);
-  assert.match(g.prompts[0], /already passed/);
+  assert.match(r.state.answer, /already passed/);
   assert.equal(r.blocks.length, 0, 'no price card for a date in the past');
 });
 
@@ -234,7 +234,7 @@ test('graph: "book for this weekend" asks which day instead of silently picking 
   const r = await ask(g, 'I want to book this weekend');
   assert.equal(r.state.toolResults[0].status, STATUS.NEEDS_INPUT);
   assert.equal(r.state.toolResults[0].missing, 'travelDate');
-  assert.match(g.prompts[0], /Ask which day/);
+  assert.match(r.state.answer, /Which one/);
   assert.equal(r.blocks.filter((b) => b.type === 'quote').length, 0);
   assert.equal(r.state.memory.pendingAction, 'provide_date');
 });
@@ -252,14 +252,14 @@ test('graph: zero seats left is a real answer, flagged as sold out', async () =>
   const r = await ask(g, 'any seats?');
   assert.equal(r.state.toolResults[0].status, STATUS.SUCCESS);
   assert.equal(r.state.toolResults[0].data.allSoldOut, true);
-  assert.match(g.prompts[0], /sold out/);
+  assert.match(r.state.answer, /sold out/);
 });
 
 test('graph: no price without a date is labelled as the standard price', async () => {
   const g = graphWith();
   const r = await ask(g, 'what is the final price for 2 people');
   assert.equal(r.state.toolResults[0].data.dateAssumed, true);
-  assert.match(g.prompts[0], /standard price/);
+  assert.match(r.state.answer, /standard price/);
   assert.equal(r.state.memory.passengerCount, 2);
 });
 
@@ -268,7 +268,7 @@ test('graph: Redis/database outage is reported as unavailable, not as "checking"
   const r = await ask(g, 'any seats?');
   assert.equal(r.state.toolResults[0].status, STATUS.UNAVAILABLE);
   assert.ok(!/6379|ECONNREFUSED/.test(JSON.stringify(r.state.toolResults)), 'raw error stays out of model data');
-  assert.match(g.prompts[0], /could not reach its data source/);
+  assert.match(r.state.answer, /not reachable right now/);
   assert.ok(g.warnings.some(([ctx]) => ctx.tool === 'seat_availability'), 'the real error is logged');
   assert.match(fallbackAnswer(r.state), /not reachable right now/);
 });
@@ -278,7 +278,7 @@ test('graph: no offers is empty; coupon codes are not enumerated', async () => {
   const r = await ask(g, 'any offers or coupons?');
   const offers = r.state.toolResults.find((t) => t.name === 'active_offers');
   assert.equal(offers.status, STATUS.EMPTY);
-  assert.match(g.prompts[0], /not listed publicly/);
+  assert.match(r.state.answer, /not listed publicly/);
 });
 
 test('graph: a valid coupon is priced with the real validator; an invalid one says why', async () => {
@@ -286,13 +286,13 @@ test('graph: a valid coupon is priced with the real validator; an invalid one sa
   const r1 = await ask(ok, 'apply coupon SAVE10 for 2 people');
   const c = r1.state.toolResults.find((t) => t.name === 'check_coupon');
   assert.equal(c.data.finalAmount, '1900');
-  assert.match(ok.prompts[0], /valid: it takes 100.00 off 2000/);
+  assert.match(r1.state.answer, /valid: ₹100 off ₹2,000/);
 
   const bad = graphWith();
   const r2 = await ask(bad, 'is coupon GONE valid?');
   const b = r2.state.toolResults.find((t) => t.name === 'check_coupon');
   assert.equal(b.status, STATUS.EMPTY);
-  assert.match(bad.prompts[0], /expired/);
+  assert.match(r2.state.answer, /expired/);
 });
 
 test('graph: coupon without a tour asks which tour', async () => {
@@ -382,3 +382,4 @@ test('llm: a dropped connection before the first byte is retried once', async ()
   const llm = createLlm({ retryDelayMs: 1, fetchImpl: async () => { if (++n === 1) throw new TypeError('fetch failed'); return sse('back'); } });
   assert.equal(await llm.stream([], { onToken() {} }), 'back');
 });
+
