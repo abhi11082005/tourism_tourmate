@@ -1,5 +1,12 @@
 import { ThinkingDots } from './Spinner.jsx';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Mic, Square } from 'lucide-react';
+import {
+  createAssistantVoice,
+  getSpeechRecognition,
+  MAX_ASSISTANT_DRAFT,
+  VOICE_LANGUAGES,
+} from '../lib/assistantVoice.js';
 import { chatAssistant, loadAssistantHistory } from '../lib/api.js';
 import { useGeolocation } from '../hooks/useGeolocation.js';
 import AssistantBlocks from './assistant/AssistantBlocks.jsx';
@@ -38,12 +45,20 @@ const CENTRAL_SUGGESTIONS = [
   'Find a heritage tour',
 ];
 
-export default function AssistantPanel({ tourId, tourTitle, requestedPrompt }) {
+export default function AssistantPanel({ tourId, tourTitle, requestedPrompt, active = true }) {
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState('');
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState(null);
   const [shared, setShared] = useState(null); // { lat, lng } once the traveller opts in
+  const [voiceLanguage, setVoiceLanguage] = useState('en-IN');
+  const [voicePhase, setVoicePhase] = useState('idle');
+  const [voiceError, setVoiceError] = useState('');
+  const [VoiceRecognition] = useState(() => getSpeechRecognition());
+  const voiceRef = useRef(null);
+  const inputId = useId();
+  const voiceHintId = useId();
+  const voiceBusy = voicePhase !== 'idle';
 
   const abortRef = useRef(null);
   const bufferRef = useRef('');
@@ -57,6 +72,38 @@ export default function AssistantPanel({ tourId, tourTitle, requestedPrompt }) {
   const suggestions = tourId ? TOUR_SUGGESTIONS : CENTRAL_SUGGESTIONS;
 
   useEffect(() => () => abortRef.current?.abort(), []);
+
+  useEffect(() => {
+    const voice = createAssistantVoice({
+      Recognition: VoiceRecognition,
+      onDraft: setDraft,
+      onPhase: setVoicePhase,
+      onError: setVoiceError,
+    });
+    voiceRef.current = voice;
+    const stopWhenHidden = () => {
+      if (document.hidden) voice.cancel();
+    };
+    document.addEventListener('visibilitychange', stopWhenHidden);
+    return () => {
+      voice.cancel(true);
+      voiceRef.current = null;
+      document.removeEventListener('visibilitychange', stopWhenHidden);
+    };
+  }, [VoiceRecognition]);
+
+  // The launchers keep their panel mounted while closed. Never keep recording
+  // in a hidden panel, including after Escape or tapping the backdrop.
+  useEffect(() => {
+    if (!active) voiceRef.current?.cancel();
+  }, [active]);
+
+  const toggleVoice = () => {
+    const voice = voiceRef.current;
+    if (!voice || !active || streaming) return;
+    if (voice.isActive()) voice.stop();
+    else voice.start(draft, voiceLanguage);
+  };
 
   // Carry the words of an existing conversation across page changes and reloads.
   useEffect(() => {
@@ -119,6 +166,10 @@ export default function AssistantPanel({ tourId, tourTitle, requestedPrompt }) {
       const trimmed = question.trim();
       if (trimmed.length < 2 || streaming) return;
 
+      // External prompts may arrive while a recording is active.
+      // Cancel the old recognition so late events cannot overwrite the new draft.
+      voiceRef.current?.cancel();
+      setVoiceError('');
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
@@ -194,7 +245,7 @@ export default function AssistantPanel({ tourId, tourTitle, requestedPrompt }) {
         {messages.length === 0 && (
           <div className="flex flex-wrap gap-2">
             {suggestions.map((s) => (
-              <button key={s} type="button" className="chip min-h-11 text-left" onClick={() => ask(s)}>
+              <button key={s} type="button" className="chip min-h-11 text-left" disabled={voiceBusy} onClick={() => { if (!voiceRef.current?.isActive()) ask(s); }}>
                 {s}
               </button>
             ))}
@@ -249,6 +300,22 @@ export default function AssistantPanel({ tourId, tourTitle, requestedPrompt }) {
             {locating ? 'Locating…' : 'Use my location'}
           </button>
         )}
+        {VoiceRecognition && (
+          <label className="flex min-w-0 items-center gap-1.5">
+            <span className="faint">Voice</span>
+            <select
+              className="field min-h-9 w-auto max-w-full !px-2 !py-1 text-sm"
+              aria-label="Voice recognition language"
+              value={voiceLanguage}
+              disabled={voiceBusy || streaming}
+              onChange={(event) => setVoiceLanguage(event.target.value)}
+            >
+              {VOICE_LANGUAGES.map(({ value, label }) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+          </label>
+        )}
         {geo.state === 'denied' && !shared && (
           <span className="faint">Location blocked — name a city instead.</span>
         )}
@@ -258,30 +325,66 @@ export default function AssistantPanel({ tourId, tourTitle, requestedPrompt }) {
         className="mt-2 flex min-w-0 shrink-0 gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          ask(draft);
+          if (!voiceRef.current?.isActive()) ask(draft);
         }}
       >
-        <label className="sr-only" htmlFor="assistant-input">
+        <label className="sr-only" htmlFor={inputId}>
           Your question
         </label>
         <input
-          id="assistant-input"
+          id={inputId}
           className="field min-w-0 flex-1 text-base sm:text-sm"
           placeholder={tourId ? 'Ask about food, timings, refunds…' : 'Ask about tours, offers, places…'}
           value={draft}
-          maxLength={500}
-          onChange={(e) => setDraft(e.target.value)}
+          maxLength={MAX_ASSISTANT_DRAFT}
+          readOnly={voiceBusy}
+          onChange={(e) => { setDraft(e.target.value); setVoiceError(''); }}
         />
+        {VoiceRecognition && (
+          <button
+            type="button"
+            className={`relative grid h-11 w-11 shrink-0 place-items-center rounded-xl border transition
+              focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sand-500 disabled:cursor-not-allowed disabled:opacity-50 ${
+              voiceBusy
+                ? 'border-red-400 bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300'
+                : 'border-sand-300 text-ink-700 hover:bg-sand-100 dark:border-ink-600 dark:text-sand-200 dark:hover:bg-ink-800'
+            }`}
+            aria-label={voiceBusy ? 'Stop voice recording' : 'Start voice recording'}
+            aria-pressed={voiceBusy}
+            aria-describedby={voiceHintId}
+            title={voiceBusy ? 'Stop recording' : 'Speak your question'}
+            onClick={toggleVoice}
+            disabled={streaming || !active || voicePhase === 'stopping'}
+          >
+            {voicePhase === 'listening' && (
+              <span className="pointer-events-none absolute inset-1 rounded-lg border border-red-400 motion-safe:animate-pulse" aria-hidden />
+            )}
+            {voiceBusy ? <Square className="h-5 w-5" aria-hidden /> : <Mic className="h-5 w-5" aria-hidden />}
+          </button>
+        )}
         {streaming ? (
-          <button type="button" className="btn-ghost" onClick={() => abortRef.current?.abort()}>
+          <button type="button" className="btn-ghost shrink-0 !px-3" onClick={() => abortRef.current?.abort()}>
             Stop
           </button>
         ) : (
-          <button type="submit" className="btn-primary" disabled={draft.trim().length < 2}>
+          <button type="submit" className="btn-primary shrink-0 !px-3" disabled={voiceBusy || draft.trim().length < 2}>
             Ask
           </button>
         )}
       </form>
+      {VoiceRecognition ? (
+        <p id={voiceHintId} className="faint mt-1 shrink-0 text-[11px]">
+          Browser speech service may process audio online. For Hinglish, select your primary language.
+        </p>
+      ) : (
+        <p className="faint mt-1 shrink-0 text-[11px]">Voice search unavailable in this browser. Type your question instead.</p>
+      )}
+      {voiceBusy && (
+        <p role="status" className="mt-1 shrink-0 text-xs text-red-700 dark:text-red-300">
+          {voicePhase === 'starting' ? 'Waiting for microphone…' : voicePhase === 'stopping' ? 'Finishing transcription…' : 'Listening… tap stop when finished.'}
+        </p>
+      )}
+      {voiceError && <p role="alert" className="notice-error mt-1 shrink-0 !p-2 !text-xs">{voiceError}</p>}
     </section>
   );
 }
