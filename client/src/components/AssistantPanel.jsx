@@ -73,6 +73,18 @@ export default function AssistantPanel({ tourId, tourTitle, requestedPrompt }) {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
   }, [messages]);
 
+  // A tall booking card otherwise lands at its pay button on small screens.
+  // Once streaming finishes, show the date/seat choices first, without moving the page.
+  useEffect(() => {
+    if (streaming || !messages.at(-1)?.blocks?.some((b) => b.type === 'quote')) return;
+    const panel = scrollRef.current;
+    const cards = panel?.querySelectorAll('[data-assistant-quote]');
+    const card = cards?.[cards.length - 1];
+    if (panel && card) {
+      panel.scrollTo({ top: panel.scrollTop + card.getBoundingClientRect().top - panel.getBoundingClientRect().top });
+    }
+  }, [streaming, messages]);
+
   useEffect(() => {
     if (askedForLocation.current && geo.state === 'granted' && geo.isPrecise) {
       setShared({ lat: geo.coords.lat, lng: geo.coords.lng });
@@ -161,10 +173,10 @@ export default function AssistantPanel({ tourId, tourTitle, requestedPrompt }) {
 
   return (
     <section
-      className="card flex h-full min-w-0 flex-col p-4 text-ink-900 shadow-xl dark:text-sand-50"
+      className="card flex h-full min-h-0 min-w-0 flex-col p-3 sm:p-4 text-ink-900 shadow-xl dark:text-sand-50"
       aria-label={tourId ? 'Ask the expert' : 'TourMate assistant'}
     >
-      <header className="mb-3">
+      <header className="mb-2 shrink-0 sm:mb-3">
         <h3 className="pr-8 text-sm font-semibold">{tourId ? 'Ask the expert' : 'TourMate assistant'}</h3>
         <p className="faint text-xs">
           {tourId
@@ -175,7 +187,7 @@ export default function AssistantPanel({ tourId, tourTitle, requestedPrompt }) {
 
       <div
         ref={scrollRef}
-        className="min-h-40 min-w-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden pr-1"
+        className="min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden overscroll-contain pr-1"
         aria-live="polite"
         aria-busy={streaming}
       >
@@ -223,7 +235,7 @@ export default function AssistantPanel({ tourId, tourTitle, requestedPrompt }) {
 
       {error && <p className="notice-error mt-2 !p-2 !text-xs" role="alert">{error}</p>}
 
-      <div className="mt-3 flex items-center justify-between gap-2 text-xs">
+      <div className="mt-2 flex shrink-0 flex-wrap items-center justify-between gap-2 text-xs">
         {shared ? (
           <span className="faint">Using your location</span>
         ) : (
@@ -243,7 +255,7 @@ export default function AssistantPanel({ tourId, tourTitle, requestedPrompt }) {
       </div>
 
       <form
-        className="mt-2 flex gap-2"
+        className="mt-2 flex min-w-0 shrink-0 gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           ask(draft);
@@ -254,7 +266,7 @@ export default function AssistantPanel({ tourId, tourTitle, requestedPrompt }) {
         </label>
         <input
           id="assistant-input"
-          className="field flex-1"
+          className="field min-w-0 flex-1 text-base sm:text-sm"
           placeholder={tourId ? 'Ask about food, timings, refunds…' : 'Ask about tours, offers, places…'}
           value={draft}
           maxLength={500}

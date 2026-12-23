@@ -7,6 +7,7 @@ import { inr, shortDate } from '../../lib/format.js';
 import Spinner from '../Spinner.jsx';
 import { useActiveCampaign } from '../../hooks/useActiveCampaign.js';
 import { computeDeal } from '../../lib/campaign.js';
+import { visibleQuoteDates } from '../../lib/assistantLayout.js';
 
 /*
  * Price choices inside the chat: date, seats and the tour's options.
@@ -43,6 +44,7 @@ export default function QuoteCard({ block }) {
   const navigate = useNavigate();
   const location = useLocation();
 
+  const [expandedDates, setExpandedDates] = useState(false);
   const [seatCount, setSeatCount] = useState(block.seatCount);
   const [slotId, setSlotId] = useState(block.slotId ?? null);
   const [selected, setSelected] = useState({});
@@ -134,31 +136,33 @@ export default function QuoteCard({ block }) {
   }
 
   const chipOn = 'border-ink-800 bg-ink-800 text-sand-50 dark:border-sand-300 dark:bg-sand-300 dark:text-ink-900';
-  const row = 'flex min-h-9 items-center justify-between gap-3';
+  const row = 'flex min-h-11 min-w-0 items-center justify-between gap-2';
+  const shownDates = visibleQuoteDates(dates, slotId, expandedDates);
 
   return (
     <section
-      className={`card min-w-0 divide-y divide-sand-100 overflow-hidden text-sm text-ink-900 transition-opacity dark:divide-ink-700 dark:text-sand-50 ${holding ? 'pointer-events-none opacity-70' : ''}`}
+      className={`card w-full min-w-0 divide-y divide-sand-100 overflow-hidden text-sm text-ink-900 transition-opacity dark:divide-ink-700 dark:text-sand-50 ${holding ? 'pointer-events-none opacity-70' : ''}`}
+      data-assistant-quote
       aria-label="Price estimate"
       aria-busy={holding}
     >
-      <header className="space-y-0.5 p-3">
-        <p className="faint text-[11px] font-semibold uppercase tracking-wide">Price estimate</p>
-        {tourTitle && <p className="font-semibold leading-snug">{tourTitle}</p>}
+      <header className="space-y-1 bg-sand-50 p-3 dark:bg-ink-800">
+        <p className="faint text-[11px] font-semibold uppercase tracking-wide">Trip quote · no seats held yet</p>
+        {tourTitle && <p className="break-words text-base font-bold leading-snug">{tourTitle}</p>}
       </header>
 
-      <div className="space-y-1.5 p-3">
-        <p className="faint text-xs">Date</p>
-        <div className="flex flex-wrap gap-1.5">
+      <div className="space-y-2 p-3">
+        <p className="text-xs font-semibold">1. Choose departure</p>
+        <div className="grid min-w-0 gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr))]">
           <button
             type="button"
             aria-pressed={slotId === null}
             onClick={() => pickDate(null)}
-            className={`chip min-h-9 ${slotId === null ? chipOn : ''}`}
+            className={`min-h-11 rounded-xl border border-sand-300 px-2 py-1.5 text-xs font-medium dark:border-ink-600 ${slotId === null ? chipOn : ''}`}
           >
             Any date
           </button>
-          {dates.map((d) => {
+          {shownDates.map((d) => {
             const full = d.seatsLeft < 1 || soldOut.has(d.slotId);
             const active = slotId === d.slotId;
             return (
@@ -168,34 +172,42 @@ export default function QuoteCard({ block }) {
                 aria-pressed={active}
                 disabled={full}
                 onClick={() => pickDate(d)}
-                className={`chip min-h-9 disabled:opacity-40 ${active ? chipOn : ''}`}
+                className={`min-h-11 min-w-0 rounded-xl border border-sand-300 px-2 py-1.5 text-left text-xs disabled:opacity-50 dark:border-ink-600 ${active ? chipOn : ''}`}
               >
-                {shortDate(d.date)} · {d.seatsLeft} left
+                <span className="block font-semibold">{shortDate(d.date)}</span>
+                <span className="block text-[11px] opacity-80">{full ? 'Sold out' : `${d.seatsLeft} seats left`}</span>
               </button>
             );
           })}
         </div>
+        {dates.length > 4 && (
+          <button type="button" aria-expanded={expandedDates} onClick={() => setExpandedDates(v => !v)}
+            className="btn-ghost !min-h-11 w-full !text-xs">
+            {expandedDates ? 'Show fewer dates' : `Show all ${dates.length} dates`}
+          </button>
+        )}
       </div>
 
-      <div className="space-y-1 p-3">
+      <div className="space-y-2 p-3">
+        <p className="text-xs font-semibold">2. Travellers &amp; options</p>
         <div className={row}>
           <span className="faint text-xs">Seats</span>
           <div className="flex items-center gap-2">
             <button
               type="button"
-              className="btn-ghost !min-h-9 !px-3"
+              className="btn-ghost !min-h-11 !w-11 !px-0 text-lg"
               aria-label="Fewer seats"
               disabled={seatCount <= 1}
               onClick={() => change(() => setSeatCount((n) => Math.max(1, n - 1)))}
             >
               −
             </button>
-            <output className="w-6 text-center font-semibold" aria-live="polite">
+            <output className="min-w-7 text-center font-semibold tabular-nums" aria-live="polite">
               {seatCount}
             </output>
             <button
               type="button"
-              className="btn-ghost !min-h-9 !px-3"
+              className="btn-ghost !min-h-11 !w-11 !px-0 text-lg"
               aria-label="More seats"
               disabled={seatCount >= seatCap}
               onClick={() => change(() => setSeatCount((n) => Math.min(seatCap, n + 1)))}
@@ -209,7 +221,7 @@ export default function QuoteCard({ block }) {
           if (spec.type === 'boolean') {
             return (
               <label key={key} className={`${row} cursor-pointer`}>
-                <span className="min-w-0">
+                <span className="min-w-0 break-words">
                   <span className="block">{spec.label ?? key}</span>
                   {spec.pricePerSeat ? (
                     <span className="faint block text-xs">+{inr(spec.pricePerSeat)} per seat</span>
@@ -217,7 +229,7 @@ export default function QuoteCard({ block }) {
                 </span>
                 <input
                   type="checkbox"
-                  className="h-5 w-5 shrink-0 accent-ink-800 dark:accent-sand-300"
+                  className="h-6 w-6 shrink-0 accent-ink-800 dark:accent-sand-300"
                   checked={selected[key] === true}
                   onChange={(e) => change(() => setSelected((s) => ({ ...s, [key]: e.target.checked })))}
                 />
@@ -226,10 +238,10 @@ export default function QuoteCard({ block }) {
           }
           if (spec.type === 'enum') {
             return (
-              <label key={key} className={row}>
-                <span className="faint shrink-0 text-xs">{spec.label ?? key}</span>
+              <label key={key} className="grid min-w-0 gap-1.5">
+                <span className="muted text-xs font-medium">{spec.label ?? key}</span>
                 <select
-                  className="field !min-h-9 !w-auto min-w-0 max-w-[65%] truncate !py-1"
+                  className="field min-h-11 min-w-0 w-full !py-2 text-base sm:text-sm"
                   value={selected[key] ?? spec.default ?? ''}
                   onChange={(e) => change(() => setSelected((s) => ({ ...s, [key]: e.target.value })))}
                 >
@@ -248,11 +260,12 @@ export default function QuoteCard({ block }) {
       </div>
 
       <div className="space-y-2 p-3">
-        <ul className="space-y-0.5">
+        <p className="text-xs font-semibold">3. Price summary</p>
+        <ul className="space-y-1.5 text-xs">
           {quote.lines.map((l) => (
-            <li key={l.key} className="flex justify-between gap-3">
-              <span className="muted min-w-0">{l.label}</span>
-              <span className="shrink-0">{inr(l.amount)}</span>
+            <li key={l.key} className="flex min-w-0 items-start justify-between gap-2">
+              <span className="muted min-w-0 break-words">{l.label}</span>
+              <span className="shrink-0 text-right tabular-nums">{inr(l.amount)}</span>
             </li>
           ))}
           {deal && (
@@ -265,14 +278,14 @@ export default function QuoteCard({ block }) {
           )}
         </ul>
         <div
-          className="flex items-center justify-between gap-3 rounded-xl bg-sand-100 px-3 py-2 dark:bg-ink-800"
+          className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-sand-100 px-3 py-3 dark:bg-ink-800"
           aria-live="polite"
           aria-busy={busy}
         >
-          <span className="font-semibold">Total</span>
-          <span className={`flex items-baseline gap-2 ${busy ? 'opacity-50' : ''}`}>
+          <span className="font-semibold">Estimated total</span>
+          <span className={`ml-auto flex min-w-0 flex-wrap items-baseline justify-end gap-x-2 gap-y-0.5 ${busy ? 'opacity-50' : ''}`}>
             {deal && <span className="faint text-xs tabular-nums line-through">{inr(quote.total)}</span>}
-            <span className={`text-lg font-bold tabular-nums ${deal ? 'text-emerald-700 dark:text-emerald-300' : ''}`}>
+            <span className={`text-xl font-bold tabular-nums ${deal ? 'text-emerald-700 dark:text-emerald-300' : ''}`}>
               {inr(payable)}
             </span>
           </span>
@@ -291,13 +304,13 @@ export default function QuoteCard({ block }) {
         {holdError && <p className="notice-error" role="alert">{holdError}</p>}
 
         {isGuest && status !== 'restoring' ? (
-          <Link to="/login" state={{ from: location }} className="btn-primary w-full">
+          <Link to="/login" state={{ from: location }} className="btn-primary min-h-12 w-full text-center leading-tight">
             Sign in to hold seats
           </Link>
         ) : (
           <button
             type="button"
-            className="btn-primary w-full"
+            className="btn-primary min-h-12 w-full text-center leading-tight"
             onClick={holdSeats}
             disabled={!slotId || holding || busy || status === 'restoring'}
             aria-busy={holding}
@@ -314,7 +327,7 @@ export default function QuoteCard({ block }) {
           </button>
         )}
 
-        <Link to={slug ? `/tours/${slug}` : '/explore'} className="btn-ghost w-full text-center">
+        <Link to={slug ? `/tours/${slug}` : '/explore'} className="btn-ghost min-h-11 w-full text-center leading-tight">
           Continue on the tour page
         </Link>
         <p className="faint text-center text-[11px]">

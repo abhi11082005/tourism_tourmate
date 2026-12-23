@@ -10,7 +10,7 @@ import { inr, mmss } from '../lib/format.js';
 function CheckoutSkeleton() {
   const bar = 'rounded-full bg-sand-200 dark:bg-ink-700';
   return (
-    <div className="mx-auto max-w-md space-y-4 motion-safe:animate-pulse" role="status" aria-busy="true" aria-live="polite">
+    <div className="mx-auto w-full min-w-0 max-w-xl space-y-4 motion-safe:animate-pulse" role="status" aria-busy="true" aria-live="polite">
       <span className="sr-only">Getting your seats and payment ready…</span>
       <div className="space-y-2 rounded-2xl bg-sand-100 p-4 dark:bg-ink-800">
         <div className={`mx-auto h-3 w-24 ${bar}`} />
@@ -180,7 +180,7 @@ export default function Checkout() {
           Reference <span className="font-mono font-semibold dark:text-white">{data.reference}</span>. The invoice and
           day-wise itinerary are on their way to your inbox.
         </p>
-        <Link to="/dashboard/trips" className="btn-primary mt-4 w-full">
+        <Link to="/dashboard/trips" className="btn-primary mt-4 min-h-12 w-full">
           See my trips
         </Link>
         <Link to="/dashboard/documents" className="btn-ghost mt-2 w-full">
@@ -198,7 +198,7 @@ export default function Checkout() {
           Those seats went back into the pool. Nothing was charged — pick a date again and we&apos;ll
           hold a fresh set.
         </p>
-        <Link to="/" className="btn-primary mt-4 w-full">
+        <Link to="/" className="btn-primary mt-4 min-h-12 w-full">
           Back to tours
         </Link>
       </div>
@@ -209,7 +209,7 @@ export default function Checkout() {
   const busy = paying || confirm.isPending;
 
   return (
-    <div className="mx-auto max-w-md space-y-4">
+    <div className="mx-auto w-full min-w-0 max-w-xl space-y-4">
       <div
         className={`rounded-2xl p-4 text-center ${
           urgent 
@@ -234,29 +234,29 @@ export default function Checkout() {
         </p>
       </div>
 
-      <section className="card p-4 dark:bg-ink-900 dark:border-ink-800">
+      <section className="card min-w-0 p-4 dark:bg-ink-900 dark:border-ink-800 sm:p-6">
         <h1 className="text-lg font-bold dark:text-sand-50">Confirm and pay</h1>
         <p className="text-xs text-sand-500 dark:text-sand-400">
-          Reference <span className="font-mono">{data.reference}</span>
+          Reference <span className="break-all font-mono">{data.reference}</span>
         </p>
 
         {/* Note: If a discount campaign exists, the server's breakdown will automatically render it here */}
         <ul className="mt-4 space-y-1 text-sm">
           {(data.breakdown?.lines ?? []).map((line) => (
-            <li key={line.key} className="flex justify-between gap-3">
-              <span className={`text-ink-700 dark:text-sand-300 ${line.amount.startsWith('-') ? 'text-emerald-600 dark:text-emerald-400' : ''}`}>
+            <li key={line.key} className="flex min-w-0 items-start justify-between gap-2">
+              <span className={`min-w-0 break-words text-ink-700 dark:text-sand-300 ${line.amount.startsWith('-') ? 'text-emerald-600 dark:text-emerald-400' : ''}`}>
                 {line.label}
               </span>
-              <span className={`tabular-nums dark:text-sand-50 ${line.amount.startsWith('-') ? 'text-emerald-600 dark:text-emerald-400' : ''}`}>
+              <span className={`shrink-0 text-right tabular-nums dark:text-sand-50 ${line.amount.startsWith('-') ? 'text-emerald-600 dark:text-emerald-400' : ''}`}>
                 {line.amount.startsWith('-') ? `-${inr(line.amount.substring(1))}` : inr(line.amount)}
               </span>
             </li>
           ))}
         </ul>
 
-        <p className="mt-3 flex items-baseline justify-between border-t border-sand-100 dark:border-ink-700 pt-3">
+        <p className="mt-3 flex flex-wrap items-baseline justify-between gap-2 border-t border-sand-100 dark:border-ink-700 pt-3">
           <span className="font-semibold dark:text-sand-50">Amount payable</span>
-          <span className="text-xl font-bold tabular-nums dark:text-white">{inr(data.totalAmount)}</span>
+          <span className="ml-auto text-right text-2xl font-bold tabular-nums dark:text-white">{inr(data.totalAmount)}</span>
         </p>
 
         {failure && (
@@ -267,14 +267,13 @@ export default function Checkout() {
 
         {data.paymentsEnabled === false && (
           <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-400" role="status">
-            Payments aren&apos;t configured on this server yet. Add RAZORPAY_KEY_ID and
-            RAZORPAY_KEY_SECRET to <span className="font-mono">server/.env</span> and restart it.
+            Online payments are currently unavailable. Please try again later or contact support.
           </p>
         )}
 
         <button
           type="button"
-          className="btn-primary mt-4 w-full"
+          className="btn-primary mt-4 min-h-12 w-full"
           disabled={busy || data.paymentsEnabled === false}
           onClick={pay}
         >
