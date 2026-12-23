@@ -4,8 +4,8 @@ import {
   composeVoiceDraft,
   createAssistantVoice,
   getSpeechRecognition,
+  getVoiceLanguage,
   MAX_ASSISTANT_DRAFT,
-  VOICE_LANGUAGES,
   voiceErrorMessage,
 } from '../src/lib/assistantVoice.js';
 
@@ -36,7 +36,16 @@ test('detects standard and prefixed speech APIs; insecure and unsupported contex
   assert.equal(getSpeechRecognition({ webkitSpeechRecognition: Recognition }), Recognition);
   assert.equal(getSpeechRecognition({ isSecureContext: false, SpeechRecognition: Recognition }), null);
   assert.equal(getSpeechRecognition({}), null);
-  assert.deepEqual(VOICE_LANGUAGES.map((language) => language.value), ['en-IN', 'hi-IN']);
+});
+
+test('voice locale follows the browser primary language without a selector', () => {
+  assert.equal(getVoiceLanguage({ language: 'hi-IN' }), 'hi-IN');
+  assert.equal(getVoiceLanguage({ language: 'hi' }), 'hi-IN');
+  assert.equal(getVoiceLanguage({ language: 'en-US', languages: ['en-US', 'hi-IN'] }), 'en-IN');
+  assert.equal(getVoiceLanguage({ language: 'en-IN' }), 'en-IN');
+  assert.equal(getVoiceLanguage({ languages: ['hi-IN'] }), 'hi-IN');
+  assert.equal(getVoiceLanguage({ language: 'fr-FR' }), 'en-IN');
+  assert.equal(getVoiceLanguage({}), 'en-IN');
 });
 
 test('interim words are replaced, not duplicated, and final Hindi and Hinglish text is retained', (t) => {
