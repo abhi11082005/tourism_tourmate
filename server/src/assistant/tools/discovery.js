@@ -19,6 +19,20 @@ const card = (t) => ({
 export function discoveryTools(deps) {
   return [
     {
+      name: 'compare_tours', group: 'discovery',
+      async run(_ctx, { terms = [] } = {}) {
+        const explicit = terms.length >= 2;
+        const groups = explicit
+          ? await Promise.all(terms.map(async term => ({ term, ...(await deps.tours.listTours({ q: term, limit: 3 })) })))
+          : [{ term: null, ...(await deps.tours.listTours({ sort: 'popular', limit: 5 })) }];
+        const tours = [...new Map(groups.flatMap(g => g.items.map(t => [t.id, card(t)]))).values()];
+        const missingTerms = groups.filter(g => g.term && !g.items.length).map(g => g.term);
+        return { data: { comparison: true, tours, missingTerms },
+          sources: [{ kind: 'tours', ref: 'comparison' }],
+          ui: tours.length ? [{ type: 'tour_cards', tours }] : [] };
+      },
+    },
+    {
       name: 'search_tours',
       group: 'discovery',
       async run(_ctx, { term, maxPrice, maxDays, sort = 'popular', forBooking = false } = {}) {

@@ -1,6 +1,7 @@
 import { discoveryTools } from './discovery.js';
 import { ragTools } from './rag.js';
 import { liveTools } from './live.js';
+import { managementTools } from './manage.js';
 import { bookingTools } from './booking.js';
 
 /*
@@ -13,6 +14,7 @@ export function buildTools(deps) {
     ...ragTools(deps),
     ...liveTools(deps),
     ...bookingTools(deps),
+    ...managementTools(deps),
   ];
   return new Map(all.map((t) => [t.name, t]));
 }
@@ -28,6 +30,18 @@ export function selectTools({ intent, entities, question, context }) {
   const e = entities ?? {};
 
   switch (intent) {
+    case 'compare': {
+      const cleaned = question.replace(/^.*?\bcompare\s+/i, '').replace(/\s+(?:please|for me)[?.!]*$/i, '');
+      const terms = cleaned.split(/\s+(?:vs\.?|versus|and|with)\s+/i).map(x => x.trim().replace(/[?.!]+$/, '')).filter(Boolean);
+      return [{ name: 'compare_tours', args: { terms: terms.length >= 2 ? terms.slice(0, 3) : [] } }];
+    }
+    case 'cancellation':
+    case 'refund_status':
+    case 'reschedule': {
+      const name = { cancellation: 'cancellation_preview', refund_status: 'refund_status', reschedule: 'reschedule_options' }[intent];
+      return [{ name, args: { bookingId: e.bookingId, bookingRef: e.bookingRef, dateRange: e.dateRange, dateProblem: e.dateProblem } }];
+    }
+
     case 'discover': {
       if (/\b(near ?me|nearby|around me|close to|near my)\b/i.test(question)) {
         // "what is near me" -> places;  "which tour is near my location" -> tours.

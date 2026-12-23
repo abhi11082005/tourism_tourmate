@@ -8,7 +8,7 @@ import { Annotation } from '@langchain/langgraph';
  * conversation history are untrusted user text; tool results are data, never
  * instructions.
  */
-export const INTENTS = ['discover', 'rag', 'live', 'booking', 'smalltalk', 'followup'];
+export const INTENTS = ['discover', 'rag', 'live', 'booking', 'cancellation', 'refund_status', 'reschedule', 'compare', 'smalltalk', 'followup'];
 
 export const AssistantState = Annotation.Root({
   question: Annotation(),

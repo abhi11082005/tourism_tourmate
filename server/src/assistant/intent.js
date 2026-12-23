@@ -79,6 +79,8 @@ export function extractEntities(question, now = new Date()) {
 
   const id = question.match(UUID_RE)?.[0];
   if (id) entities.bookingId = id;
+  const ref = question.match(/\bTM-[0-9a-f]{8}\b/i)?.[0];
+  if (ref) entities.bookingRef = ref.toUpperCase();
 
   return entities;
 }
@@ -106,6 +108,11 @@ export function heuristicClassify(question, { tourId = null } = {}) {
   if (RULES.smalltalk.test(question)) return { intent: 'smalltalk', confidence: 0.95 };
   if (RECAP_RE.test(question)) return { intent: 'followup', confidence: 0.95 };
 
+  const personal = /\b(my|booking|reference|ticket|payment)\b/i.test(question) || /\bTM-[0-9a-f]{8}\b/i.test(question) || UUID_RE.test(question);
+  if (/\b(compare|versus|vs\.?)\b/i.test(question)) return { intent: 'compare', confidence: 0.95 };
+  if (/\b(reschedul\w*|change (my |the )?(travel |booking )?date|move (my |the )?booking)\b/i.test(question)) return { intent: 'reschedule', confidence: 0.95 };
+  if (personal && /\brefund\b/i.test(question) && !/\bpolicy\b/i.test(question)) return { intent: 'refund_status', confidence: 0.95 };
+  if (personal && /\bcancel\w*\b/i.test(question) && !/\bpolicy\b/i.test(question)) return { intent: 'cancellation', confidence: 0.95 };
   const hits = ['booking', 'live', 'discover', 'rag'].filter((k) => RULES[k].test(question));
 
   if (hits.length === 1) return { intent: hits[0], confidence: 0.9 };
@@ -126,7 +133,7 @@ const CLASSIFIER_PROMPT =
   'where X is one of: discover (find/compare/recommend tours or nearby places), ' +
   'rag (what a tour includes, itinerary, policies, food, refunds), ' +
   'live (seat availability, dates, offers, discounts), ' +
-  'booking (price quote, booking, checkout status), smalltalk (greetings/thanks).';
+  'booking (price quote, booking, checkout status), cancellation (cancel existing booking), refund_status (personal refund status), reschedule (change existing travel date), compare (compare tours), smalltalk (greetings/thanks).';
 
 /**
  * @param {{ question: string, context: { tourId: string|null }, history?: object[], llm?: { configured: boolean, completeJson: Function } }} args
@@ -143,6 +150,9 @@ export async function classifyIntent({ question, context, history = [], memory =
   // "yes", "ok what happens", "for 2 people": nothing in the words says what is meant,
   // so carry on with what the conversation was just about.
   const previous = [...history].reverse().find((m) => m.role === 'assistant' && m.intent)?.intent;
+  if ((entities.bookingId || entities.bookingRef) && ['cancellation','refund_status','reschedule'].includes(previous) && guess.confidence < 0.7) {
+    return { intent: previous, entities, source: 'context' };
+  }
   if (guess.confidence < 0.5 && previous && previous !== 'smalltalk') {
     return { intent: previous, entities, source: 'context' };
   }
