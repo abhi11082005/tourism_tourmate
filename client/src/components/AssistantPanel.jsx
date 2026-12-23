@@ -4,8 +4,8 @@ import { Mic, Square } from 'lucide-react';
 import {
   createAssistantVoice,
   getSpeechRecognition,
+  getVoiceLanguage,
   MAX_ASSISTANT_DRAFT,
-  VOICE_LANGUAGES,
 } from '../lib/assistantVoice.js';
 import { chatAssistant, loadAssistantHistory } from '../lib/api.js';
 import { useGeolocation } from '../hooks/useGeolocation.js';
@@ -45,19 +45,17 @@ const CENTRAL_SUGGESTIONS = [
   'Find a heritage tour',
 ];
 
-export default function AssistantPanel({ tourId, tourTitle, requestedPrompt, active = true }) {
+export default function AssistantPanel({ tourId, requestedPrompt, active = true }) {
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState('');
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState(null);
   const [shared, setShared] = useState(null); // { lat, lng } once the traveller opts in
-  const [voiceLanguage, setVoiceLanguage] = useState('en-IN');
   const [voicePhase, setVoicePhase] = useState('idle');
   const [voiceError, setVoiceError] = useState('');
   const [VoiceRecognition] = useState(() => getSpeechRecognition());
   const voiceRef = useRef(null);
   const inputId = useId();
-  const voiceHintId = useId();
   const voiceBusy = voicePhase !== 'idle';
 
   const abortRef = useRef(null);
@@ -102,7 +100,7 @@ export default function AssistantPanel({ tourId, tourTitle, requestedPrompt, act
     const voice = voiceRef.current;
     if (!voice || !active || streaming) return;
     if (voice.isActive()) voice.stop();
-    else voice.start(draft, voiceLanguage);
+    else voice.start(draft, getVoiceLanguage());
   };
 
   // Carry the words of an existing conversation across page changes and reloads.
@@ -229,11 +227,6 @@ export default function AssistantPanel({ tourId, tourTitle, requestedPrompt, act
     >
       <header className="mb-2 shrink-0 sm:mb-3">
         <h3 className="pr-8 text-sm font-semibold">{tourId ? 'Ask the expert' : 'TourMate assistant'}</h3>
-        <p className="faint text-xs">
-          {tourId
-            ? `Answers come from ${tourTitle}'s own itinerary, prices and live seat counts.`
-            : 'Find tours, check offers and see what is near you.'}
-        </p>
       </header>
 
       <div
@@ -300,22 +293,6 @@ export default function AssistantPanel({ tourId, tourTitle, requestedPrompt, act
             {locating ? 'Locating…' : 'Use my location'}
           </button>
         )}
-        {VoiceRecognition && (
-          <label className="flex min-w-0 items-center gap-1.5">
-            <span className="faint">Voice</span>
-            <select
-              className="field min-h-9 w-auto max-w-full !px-2 !py-1 text-sm"
-              aria-label="Voice recognition language"
-              value={voiceLanguage}
-              disabled={voiceBusy || streaming}
-              onChange={(event) => setVoiceLanguage(event.target.value)}
-            >
-              {VOICE_LANGUAGES.map(({ value, label }) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </select>
-          </label>
-        )}
         {geo.state === 'denied' && !shared && (
           <span className="faint">Location blocked — name a city instead.</span>
         )}
@@ -334,7 +311,7 @@ export default function AssistantPanel({ tourId, tourTitle, requestedPrompt, act
         <input
           id={inputId}
           className="field min-w-0 flex-1 text-base sm:text-sm"
-          placeholder={tourId ? 'Ask about food, timings, refunds…' : 'Ask about tours, offers, places…'}
+          placeholder="Ask TourMate…"
           value={draft}
           maxLength={MAX_ASSISTANT_DRAFT}
           readOnly={voiceBusy}
@@ -351,8 +328,7 @@ export default function AssistantPanel({ tourId, tourTitle, requestedPrompt, act
             }`}
             aria-label={voiceBusy ? 'Stop voice recording' : 'Start voice recording'}
             aria-pressed={voiceBusy}
-            aria-describedby={voiceHintId}
-            title={voiceBusy ? 'Stop recording' : 'Speak your question'}
+            title={voiceBusy ? 'Stop recording' : 'Voice input (browser speech service)'}
             onClick={toggleVoice}
             disabled={streaming || !active || voicePhase === 'stopping'}
           >
@@ -372,13 +348,6 @@ export default function AssistantPanel({ tourId, tourTitle, requestedPrompt, act
           </button>
         )}
       </form>
-      {VoiceRecognition ? (
-        <p id={voiceHintId} className="faint mt-1 shrink-0 text-[11px]">
-          Browser speech service may process audio online. For Hinglish, select your primary language.
-        </p>
-      ) : (
-        <p className="faint mt-1 shrink-0 text-[11px]">Voice search unavailable in this browser. Type your question instead.</p>
-      )}
       {voiceBusy && (
         <p role="status" className="mt-1 shrink-0 text-xs text-red-700 dark:text-red-300">
           {voicePhase === 'starting' ? 'Waiting for microphone…' : voicePhase === 'stopping' ? 'Finishing transcription…' : 'Listening… tap stop when finished.'}
