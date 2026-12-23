@@ -59,3 +59,22 @@ test('comparison does not substitute popular tours for missing named tour',async
   const r=await t.run({}, {terms:['Jaipur','Missing']});
   assert.deepEqual(r.data.missingTerms,['Missing']); assert.equal(r.data.tours.length,1);
 });
+
+test('real LangGraph routes owner refund lookup and emits grounded card; guest cannot query', async()=>{
+  const { buildAssistantGraph } = await import('../src/assistant/graph.js');
+  const { buildTools } = await import('../src/assistant/tools/index.js');
+  let calls=0;
+  const deps={db:{queryOne:async()=>{calls++;return {...booking,refund_amount:'200.00',refunded_at:'2026-12-01'};}}};
+  const llm={configured:false,stream:async()=>''};
+  const graph=buildAssistantGraph({tools:buildTools(deps),llm});
+  const events=[];
+  const answer=await graph.invoke({question:'refund status for my booking '+ref,history:[],context:ctx},
+    {configurable:{emit:(event,data)=>events.push({event,data})}});
+  assert.equal(answer.intent,'refund_status');
+  assert.equal(answer.toolResults[0].name,'refund_status');
+  assert.match(answer.answer,/Recorded refund/);
+  assert.ok(events.some(e=>e.event==='ui' && JSON.stringify(e.data).includes('booking_management')));
+  const guest=await graph.invoke({question:'refund status for my booking '+ref,history:[],context:{...ctx,user:null}});
+  assert.equal(guest.toolResults[0].data.requiresAuth,true);
+  assert.equal(calls,1);
+});
