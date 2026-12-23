@@ -28,7 +28,7 @@ export default function MobileAssistant({ tourId, tourTitle }) {
 
       <BottomSheet open={open} onClose={close} title="Ask the expert">
         <div className="h-[68dvh] min-h-0 px-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
-          <AssistantPanel tourId={tourId} tourTitle={tourTitle} />
+          <AssistantPanel tourId={tourId} tourTitle={tourTitle} active={open} />
         </div>
       </BottomSheet>
     </>
