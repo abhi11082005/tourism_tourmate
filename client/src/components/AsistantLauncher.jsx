@@ -226,7 +226,7 @@ export default function AssistantLauncher({ tourId, tourTitle }) {
         }`}
         style={popupLayout}
       >
-        <AssistantPanel tourId={tourId} tourTitle={tourTitle} requestedPrompt={requestedPrompt} />
+        <AssistantPanel tourId={tourId} tourTitle={tourTitle} requestedPrompt={requestedPrompt} active={open} />
         <button
           type="button"
           onClick={() => setOpen(false)}
