@@ -99,3 +99,32 @@ test('no LLM configured: rules only', async () => {
   const r = await classifyIntent({ question: 'hmm', context: { tourId: null }, llm: { configured: false }, now: NOW });
   assert.equal(r.source, 'rules');
 });
+
+
+test('tour information overrides previous booking intent in English and Hinglish', async () => {
+  const history = [{ role: 'assistant', content: 'Pick a date to pay', intent: 'booking' }];
+  const llm = { configured: true, completeJson: async () => { throw new Error('must use high-confidence rules'); } };
+  for (const question of ['kedarnath tour ke baare me kuch batao', 'Kedarnath tour ke bare mein batao', 'Tell me about Kedarnath tour', 'Kedarnath tour details', 'केदारनाथ के बारे में कुछ बताओ']) {
+    const r = await classifyIntent({ question, history, context: { tourId: 'old-tour' }, llm });
+    assert.equal(r.intent, 'tour_info', question);
+    assert.equal(r.source, 'rules', question);
+  }
+});
+
+test('unrelated vague question does not inherit booking or allow a model-only booking intent', async () => {
+  const r = await classifyIntent({
+    question: 'Kedarnath sounds interesting',
+    history: [{ role: 'assistant', content: 'Pick a date', intent: 'booking' }],
+    context: { tourId: null },
+    llm: { configured: true, completeJson: async () => '{"intent":"booking"}' },
+  });
+  assert.equal(r.intent, 'discover');
+});
+
+test('standalone count and affirmative still continue a real booking', async () => {
+  for (const question of ['yes', 'for 2 people', 'haan', 'price please']) {
+    const r = await classifyIntent({ question, history: [{ role: 'assistant', intent: 'booking', content: 'Select date' }],
+      context: { tourId: null }, llm: { configured: false } });
+    assert.equal(r.intent, 'booking', question);
+  }
+});

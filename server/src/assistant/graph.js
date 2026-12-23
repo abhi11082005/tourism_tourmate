@@ -1,7 +1,7 @@
 import { StateGraph, START, END } from '@langchain/langgraph';
 import { AssistantState } from './state.js';
 import { classifyIntent } from './intent.js';
-import { selectTools, searchTerm } from './tools/index.js';
+import { selectTools, searchTerm, overviewTerm } from './tools/index.js';
 import { groundedAnswer } from './grounding.js';
 import { classifyData, classifyError, STATUS } from './result.js';
 import { readMemory, nextMemory } from './memory.js';
@@ -73,7 +73,8 @@ export function buildAssistantGraph({ tools, llm, resolveTour = null, log = {} }
     // a different (unknown or ambiguous) tour. Let search offer matching choices.
     const explicitBookingTarget = intent === 'booking' && /\b(?:book|reserve)\b.*\b(?:tours?|trips?|packages?)\b/i.test(state.question) && Boolean(searchTerm(state.question));
     const waitingForChoice = ['booking','live'].includes(intent) && prevMemory.pendingAction === 'choose_tour';
-    const needsChoice = !named && (ambiguous || explicitBookingTarget || waitingForChoice);
+    const explicitInfoTarget = intent === 'tour_info' && Boolean(overviewTerm(state.question));
+    const needsChoice = !named && (ambiguous || explicitBookingTarget || explicitInfoTarget || waitingForChoice);
     const tourId = needsChoice ? null :
       named?.tourId ?? pageTourId ?? state.context.focusTourId ?? prevMemory.selectedTourId ?? null;
     let tour = named;

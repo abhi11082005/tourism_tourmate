@@ -44,6 +44,18 @@ export function fallbackAnswer(state) {
     if (d.noDeparture) return `There is no open departure on ${d.noDeparture}. Pick another date on the tour page.`;
     if (d.needsTour) return 'Which tour do you mean? Name it, or open its page and ask there.';
 
+    if (d.overviewRequest && d.tours?.length) {
+      const details = (d.overviews ?? []).filter(t => t.text.trim()).map(t => {
+        const text = t.text.trim();
+        // Preserve the published wording; indicate when a long overview is shortened.
+        const excerpt = text.length > 650 ? text.slice(0, 650).replace(/\s+\S*$/, '') + '…' : text;
+        return t.title + ': ' + excerpt;
+      });
+      return (details.length ? details.join('\n\n') + '\n\n' : '') +
+        (d.tours.length === 1 ? 'See the tour details below.' : 'Explore the matching tours below.') +
+        ' Would you like to know the itinerary, inclusions or seat availability?';
+    }
+
     if (d.chooseTour && !d.tours?.length && !d.noMatchForTerm) return 'Which published tour would you like? Please name it.';
     if (d.chooseTour && d.tours?.length) {
       return `Which tour would you like? Pick one below: ${list(d.tours.slice(0, 3).map((t) => t.title))}.`;

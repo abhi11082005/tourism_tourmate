@@ -53,6 +53,9 @@ export function selectTools({ intent, entities, question, context }) {
       return [{ name: 'search_tours', args: { term: searchTerm(question), maxPrice: e.maxPrice } }];
     }
 
+    case 'tour_info':
+      return [{ name: 'tour_overview', args: { term: overviewTerm(question) } }];
+
     case 'rag': {
       // Structured policy information is always read from the catalogue, not
       // from old embeddings. Other descriptive questions use RAG.
@@ -111,9 +114,18 @@ export function searchTerm(question) {
     .replace(new RegExp(`\\b(?:${MONTHS_RE})\\s+\\d{1,2}(?:st|nd|rd|th)?\\b`, 'gi'), ' ')
     .replace(new RegExp(`\\b(?:${FILLER})\\b`, 'gi'), ' ')
     .replace(/\b\d+\b/g, ' ')
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   return cleaned.length >= 3 ? cleaned : undefined;
 }
 
+
+// Remove request language rather than sending an entire Hindi/English sentence
+// to the SQL substring search. Preserve the tour's actual name.
+export function overviewTerm(question) {
+  const cleaned = question
+    .replace(/\b(?:tell me (?:something )?about|(?:details|information|overview) (?:about|of|on)|(?:ke|ki|ka) (?:baa?re?y?) (?:mein|me|main)|kuch (?:batao|bataye|batana)|jaankari|jankari|details|information|overview|about|batao|bataye|batana|mujhe|thora|thoda|kuch|ke|ki|ka|mein|main|it)\b/giu, ' ')
+    .replace(/(?:के बारे में|के बारे मे|की जानकारी|कुछ बताओ|बताइए|मुझे|जानकारी|विवरण|यात्रा|टूर|पैकेज)/gu, ' ');
+  return searchTerm(cleaned);
+}

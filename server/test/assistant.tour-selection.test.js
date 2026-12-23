@@ -8,7 +8,7 @@ import { addDays, istDate } from '../src/assistant/dates.js';
 const PINK='pink', KED='ked';
 const catalog = [
   {id:PINK,slug:'pink-city-heritage-trail',title:'Pink City Heritage Trail',base_price:'8499.00'},
-  {id:KED,slug:'kedarnath-divine-yatra-2027',title:'Kedarnath Divine Yatra 2027',base_price:'16999.00'},
+  {id:KED,slug:'kedarnath-divine-yatra-2027',title:'Kedarnath Divine Yatra 2027',base_price:'16999.00',overview:'A published Kedarnath pilgrimage itinerary.',tour_type:'PILGRIMAGE',duration_days:5,duration_nights:4},
 ];
 const resolver = (rows=catalog) => createTourResolver({db:{query:async()=>({rows})}});
 test('unique leading destination resolves a real short name, not generic tour descriptors',async()=>{
@@ -25,7 +25,7 @@ test('multiple packages at the same destination require clarification',async()=>
   assert.equal((await r.resolve('book Kedarnath Divine Yatra 2027')).tourId,KED);
   assert.equal(await r.resolve('book Kedarnath and Pink City tours'),null);
 });
-async function run(question, focusTourId=null, rows=catalog, memory=null) {
+async function run(question, focusTourId=null, rows=catalog, memory=null, history=[]) {
   const calls=[];
   const deps={
     db:{queryOne:async(_sql,[id])=>rows.find(t=>t.id===id)},
@@ -39,7 +39,7 @@ async function run(question, focusTourId=null, rows=catalog, memory=null) {
   };
   const graph=buildAssistantGraph({tools:buildTools(deps),resolveTour:resolver(rows),llm:{configured:false,stream:async()=>''}});
   const events=[];
-  const state=await graph.invoke({question,history:[],context:{tourId:null,focusTourId,user:null,memory}},
+  const state=await graph.invoke({question,history,context:{tourId:null,focusTourId,user:null,memory}},
     {configurable:{emit:(event,data)=>events.push({event,data})}});
   return {state,calls,blocks:events.filter(e=>e.event==='ui').flatMap(e=>e.data)};
 }
@@ -76,4 +76,47 @@ test('unresolved booking choice cannot reuse stale focus on a later generic requ
   const second=await run('book this tour',PINK,catalog,first.state.memory);
   assert.equal(second.state.context.tourId,null);
   assert.equal(second.calls[0][0],'search');
+});
+
+
+const checkoutHistory=[{role:'assistant',content:'Please choose the departure date',intent:'booking'}];
+test('reported Hinglish question displays grounded overview and tour cards, never payment',async()=>{
+  for(const previous of [[],checkoutHistory]){
+    const r=await run('kedarnath tour ke baare me kuch batao',PINK,catalog,null,previous);
+    assert.equal(r.state.intent,'tour_info');
+    assert.equal(r.state.context.tourId,KED);
+    assert.deepEqual(r.calls,[]);
+    assert.deepEqual(r.blocks.map(b=>b.type),['tour_cards']);
+    assert.match(r.state.answer,/published Kedarnath pilgrimage itinerary/);
+    assert.equal(r.state.sources[0].href,'/tours/kedarnath-divine-yatra-2027');
+  }
+});
+test('ambiguous destination gives only matching catalogue cards, no prior booking',async()=>{
+  const r=await run('Kedarnath tour ke bare mein batao',PINK,[...catalog,{id:'ked2',slug:'kedarnath-weekend-trip',title:'Kedarnath Weekend Trip',base_price:'2000'}],null,checkoutHistory);
+  assert.equal(r.state.intent,'tour_info');
+  assert.equal(r.state.context.tourId,null);
+  assert.deepEqual(r.calls,[['search','Kedarnath']]);
+  assert.deepEqual(r.blocks[0].tours.map(t=>t.id),[KED,'ked2']);
+  assert.ok(!r.blocks.some(b=>b.type==='quote'));
+});
+test('unknown tour info request never gives a stale focus quote or unrelated cards',async()=>{
+  const r=await run('Goa tour ke baare me kuch batao',PINK,catalog,null,checkoutHistory);
+  assert.equal(r.state.intent,'tour_info');
+  assert.deepEqual(r.calls,[['search','Goa']]);
+  assert.equal(r.blocks.length,0);
+  assert.match(r.state.answer,/No published tour matched/);
+});
+test('after reading the overview, a real explicit booking still shows the quote',async()=>{
+  const r=await run('I want to book Kedarnath tour',PINK,catalog,null,[{role:'assistant',intent:'tour_info',content:'Kedarnath overview'}]);
+  assert.equal(r.state.intent,'booking');
+  assert.deepEqual(r.calls,[['quote',KED]]);
+});
+
+test('ambiguous overview requires a choice before a later generic booking request',async()=>{
+  const rows=[...catalog,{id:'ked2',slug:'kedarnath-weekend-trip',title:'Kedarnath Weekend Trip',base_price:'2000'}];
+  const r=await run('Kedarnath tour ke bare mein batao',PINK,rows,null,checkoutHistory);
+  assert.equal(r.state.memory.pendingAction,'choose_tour');
+  const next=await run('book this tour',PINK,rows,r.state.memory,[{role:'assistant',intent:'tour_info',content:r.state.answer}]);
+  assert.equal(next.state.context.tourId,null);
+  assert.ok(!next.blocks.some(b=>b.type==='quote'));
 });
