@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { chatAssistant, loadAssistantHistory } from '../lib/api.js';
 import { useGeolocation } from '../hooks/useGeolocation.js';
 import AssistantBlocks from './assistant/AssistantBlocks.jsx';
+import AssistantMessage from './assistant/AssistantMessage.js';
 
 /*
  * TourMate assistant chat panel.
@@ -201,7 +202,11 @@ export default function AssistantPanel({ tourId, tourTitle, requestedPrompt }) {
                       : 'bg-sand-100 text-ink-900 dark:bg-ink-800 dark:text-sand-50'
                   }`}
                 >
-                  {m.text || <ThinkingDots />}
+                  {m.text
+                    ? isUser
+                      ? <span className="whitespace-pre-wrap">{m.text}</span>
+                      : <AssistantMessage text={m.text} streaming={streaming && i === messages.length - 1} />
+                    : <ThinkingDots />}
                   {m.role === 'assistant' && m.sources?.length > 0 && (
                     <p className="faint mt-2 text-[11px]">
                       from: {m.sources.map((s) => s.ref ?? s.kind).join(', ')}
