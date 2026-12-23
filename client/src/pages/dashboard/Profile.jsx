@@ -21,10 +21,10 @@ import { ErrorNote, SectionHeader } from '../../components/ui.jsx';
 const FIELDS = [
   ['fullName', 'Full name', { required: true, autoComplete: 'name' }],
   ['email', 'Email', { readOnly: true, autoComplete: 'email' }],
-  ['phone', 'Phone', { type: 'tel', autoComplete: 'tel', hint: 'Used for WhatsApp invoices.' }],
+  ['phone', 'Phone', { type: 'tel', autoComplete: 'tel' }],
   ['homeCity', 'Home city', { autoComplete: 'address-level2' }],
   ['homeCountry', 'Home country', { autoComplete: 'country-name' }],
-  ['avatarUrl', 'Avatar URL', { type: 'url', hint: 'Any public image URL — Cloudinary works well.' }],
+  ['avatarUrl', 'Avatar URL', { type: 'url' }],
 ];
 
 const fromUser = (user) => ({
@@ -73,7 +73,7 @@ export default function Profile() {
 
   return (
     <div className="space-y-6">
-      <SectionHeader title="Profile" hint="What we call you, and where to send your documents." />
+      <SectionHeader title="Profile" />
 
       <form className="card space-y-3 p-4" onSubmit={submit}>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -88,16 +88,10 @@ export default function Profile() {
                 required={opts.required}
                 readOnly={opts.readOnly}
                 autoComplete={opts.autoComplete}
-                aria-describedby={opts.hint ? `${key}-hint` : undefined}
               />
-              {opts.hint && (
-                <span id={`${key}-hint`} className="faint mt-1 block text-xs">
-                  {opts.hint}
-                </span>
-              )}
               {opts.readOnly && (
                 <span className="faint mt-1 block text-xs">
-                  Contact support to change your sign-in email.
+                  Contact support to change your email.
                 </span>
               )}
             </label>
@@ -121,13 +115,10 @@ export default function Profile() {
         <h2 className="font-bold">Your location</h2>
         <p className="muted text-sm">
           {user?.home?.city
-            ? `Home is set to ${user.home.city}${user.home.country ? `, ${user.home.country}` : ''}.`
-            : 'We do not know where you are yet, so “near me” results are guesses.'}
+            ? `Home: ${user.home.city}${user.home.country ? `, ${user.home.country}` : ''}`
+            : 'Location not set.'}
           {user?.lastLocation && (
-            <>
-              {' '}
-              Last reading {stamp(user.lastLocation.at)} ({user.lastLocation.source.toLowerCase()}).
-            </>
+            <> · Updated {stamp(user.lastLocation.at)}</>
           )}
         </p>
         <LocationPicker />
@@ -166,7 +157,7 @@ function PasswordCard() {
       <section className="card p-4">
         <h2 className="font-bold">Password</h2>
         <p className="muted mt-1 text-sm">
-          This account signs in with Google, so there is no password to change here.
+          Password managed by Google.
         </p>
       </section>
     );
