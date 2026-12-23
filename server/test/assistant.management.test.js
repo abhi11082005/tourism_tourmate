@@ -78,3 +78,9 @@ test('real LangGraph routes owner refund lookup and emits grounded card; guest c
   assert.equal(guest.toolResults[0].data.requiresAuth,true);
   assert.equal(calls,1);
 });
+
+test('comparison strips generic suffixes from spoken tour names', () => {
+  const question = 'Compare Jaipur tour and Kedarnath tours';
+  const picks = selectTools({ intent:'compare',question,entities:{},context:{} });
+  assert.deepEqual(picks[0].args.terms,['Jaipur','Kedarnath']);
+});

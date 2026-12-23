@@ -32,7 +32,7 @@ export function selectTools({ intent, entities, question, context }) {
   switch (intent) {
     case 'compare': {
       const cleaned = question.replace(/^.*?\bcompare\s+/i, '').replace(/\s+(?:please|for me)[?.!]*$/i, '');
-      const terms = cleaned.split(/\s+(?:vs\.?|versus|and|with)\s+/i).map(x => x.trim().replace(/[?.!]+$/, '')).filter(Boolean);
+      const terms = cleaned.split(/\s+(?:vs\.?|versus|and|with)\s+/i).map(x => x.trim().replace(/[?.!]+$/, '').replace(/\s+(?:tours?|trips?|packages?)$/i, '').trim()).filter(Boolean);
       return [{ name: 'compare_tours', args: { terms: terms.length >= 2 ? terms.slice(0, 3) : [] } }];
     }
     case 'cancellation':
