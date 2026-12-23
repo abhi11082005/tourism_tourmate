@@ -47,8 +47,8 @@ export default function Support() {
 
   return (
     <div className="space-y-4">
-      <SectionHeader title="Help & support" hint="We answer within one working day.">
-        {!composing && (
+      <SectionHeader title="Help & support">
+        {!composing && tickets.length > 0 && (
           <button type="button" className="btn-primary" onClick={() => setComposing(true)}>
             New ticket
           </button>
@@ -68,12 +68,9 @@ export default function Support() {
 
       {tickets.length === 0 && !composing ? (
         <div className="card p-6 text-center">
-          <p className="font-semibold">Nothing open</p>
-          <p className="muted mt-1 text-sm">
-            Ask us anything about a booking, a payment or accessibility on a tour.
-          </p>
+          <p className="font-semibold">No support tickets yet</p>
           <button type="button" className="btn-primary mt-4" onClick={() => setComposing(true)}>
-            Start a ticket
+            New ticket
           </button>
         </div>
       ) : (
@@ -113,35 +110,6 @@ export default function Support() {
         </ul>
       )}
 
-      <section className="card p-4">
-        <h2 className="font-bold">Prefer to talk?</h2>
-        <dl className="muted mt-2 grid gap-1 text-sm sm:grid-cols-2">
-          <div className="flex gap-2">
-            <dt className="font-semibold">Email</dt>
-            <dd>
-              <a href="mailto:help@tourmate.dev" className="underline">
-                help@tourmate.dev
-              </a>
-            </dd>
-          </div>
-          <div className="flex gap-2">
-            <dt className="font-semibold">Phone</dt>
-            <dd>
-              <a href="tel:+911412345678" className="underline">
-                +91 141 234 5678
-              </a>
-            </dd>
-          </div>
-          <div className="flex gap-2">
-            <dt className="font-semibold">Hours</dt>
-            <dd>9:00–19:00 IST, seven days</dd>
-          </div>
-          <div className="flex gap-2">
-            <dt className="font-semibold">On tour</dt>
-            <dd>Your guide&apos;s number is on your ticket PDF</dd>
-          </div>
-        </dl>
-      </section>
     </div>
   );
 }
@@ -188,7 +156,7 @@ function NewTicket({ seed, onCancel, onCreated }) {
     >
       <h2 className="font-bold">New ticket</h2>
       <label className="block text-sm">
-        What is it about?
+        Category
         <select className="field mt-1" value={form.category} onChange={set('category')}>
           {CATEGORIES.map(([value, label]) => (
             <option key={value} value={value}>
@@ -219,7 +187,7 @@ function NewTicket({ seed, onCancel, onCreated }) {
           maxLength={160}
           value={form.subject}
           onChange={set('subject')}
-          placeholder="Refund for cancelled Amber Fort tour"
+          placeholder="Ticket subject"
         />
       </label>
 
@@ -231,7 +199,7 @@ function NewTicket({ seed, onCancel, onCreated }) {
           maxLength={4000}
           value={form.body}
           onChange={set('body')}
-          placeholder="Dates, reference numbers and what you expected to happen all help us answer in one go."
+          placeholder="Describe the issue"
         />
         <span className="faint mt-1 block text-xs">{form.body.length}/4000</span>
       </label>
@@ -312,7 +280,7 @@ function Thread({ ticketId, onBack }) {
           >
             <p className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
               <span className="font-semibold">
-                {m.isStaff ? 'Tour Mate support' : m.authorName}
+                {m.isStaff ? 'TourMate Support' : m.authorName}
               </span>
               <span className="faint" title={stamp(m.createdAt)}>
                 {ago(m.createdAt)}
@@ -325,7 +293,7 @@ function Thread({ ticketId, onBack }) {
 
       {closed ? (
         <p className="muted card p-4 text-sm">
-          This ticket is closed. Start a new one and we will pick it up from here.
+          This ticket is closed.
         </p>
       ) : (
         <form
