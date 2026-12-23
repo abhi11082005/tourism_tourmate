@@ -41,7 +41,7 @@ export default function Wishlist() {
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Saved tours</h1>
           {wishlist.list.isSuccess && <p className="muted mt-1 text-sm" role="status">{items.length} saved {items.length === 1 ? 'tour' : 'tours'}</p>}
         </div>
-        <Link to="/" className="btn-ghost">Browse tours <ArrowRight className="h-4 w-4" aria-hidden /></Link>
+        {items.length > 0 && <Link to="/" className="btn-ghost">Browse tours <ArrowRight className="h-4 w-4" aria-hidden /></Link>}
       </header>
       {wishlist.notice && <p className="notice-error" role="alert">{wishlist.notice}</p>}
       {removed && <div className="card flex flex-wrap items-center justify-between gap-2 p-3 text-sm" role="status">
@@ -65,7 +65,6 @@ export default function Wishlist() {
         <div className="card flex min-h-[260px] flex-col items-center justify-center gap-3 p-6 text-center">
           <span className="grid h-16 w-16 place-items-center rounded-full bg-glow/10 text-glow"><Heart className="h-7 w-7" aria-hidden /></span>
           <h2 className="text-xl font-semibold">No saved tours yet</h2>
-          <p className="muted text-sm">Save tours you like to find them here.</p>
           <Link to="/" className="btn-primary">Explore tours <ArrowRight className="h-4 w-4" aria-hidden /></Link>
         </div>
       ) : (
