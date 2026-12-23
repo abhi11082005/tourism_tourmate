@@ -176,3 +176,129 @@ test('a second start during recording has no effect and cleanup can be silent', 
   assert.equal(s.voice.isActive(), false);
   assert.equal(s.phases.at(-1), 'listening');
 });
+
+test('a stalled permission/start request times out, unlocks input and can retry', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const s = setup(t);
+  s.voice.start('Keep my draft', 'en-IN');
+  const first = s.instance;
+  const lateStart = first.onstart;
+  t.mock.timers.tick(30000);
+  assert.equal(s.voice.isActive(), false);
+  assert.equal(first.aborted, true);
+  assert.equal(s.phases.at(-1), 'idle');
+  assert.match(s.errors.at(-1), /timed out/i);
+  assert.deepEqual(s.drafts, []);
+  s.voice.start('Keep my draft', 'hi-IN');
+  lateStart();
+  assert.equal(s.phases.at(-1), 'starting');
+  s.instance.onstart();
+  s.instance.onend();
+});
+
+test('recordings have a 60s limit and missing end events have a 5s recovery timeout', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const s = setup(t);
+  s.voice.start('', 'en-IN');
+  const r = s.instance;
+  r.onstart();
+  r.onresult({ results: [result('Find a tour', true)] });
+  t.mock.timers.tick(60000);
+  assert.equal(r.stopped, true);
+  assert.equal(s.phases.at(-1), 'stopping');
+  t.mock.timers.tick(5000);
+  assert.equal(r.aborted, true);
+  assert.equal(s.voice.isActive(), false);
+  assert.equal(s.phases.at(-1), 'idle');
+  assert.match(s.errors.at(-1), /timed out/i);
+  assert.equal(s.drafts.at(-1), 'Find a tour');
+});
+
+test('a duplicate start event must not reset the 60-second recording deadline', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const s = setup(t);
+  s.voice.start('', 'en-IN');
+  const r = s.instance;
+  r.onstart();
+  t.mock.timers.tick(10000);
+  r.onstart();
+  assert.deepEqual(s.phases, ['starting', 'listening']);
+  t.mock.timers.tick(50000);
+  assert.equal(r.stopped, true);
+  r.onend();
+});
+
+test('a successful result after no-match clears the stale recognition warning', (t) => {
+  const s = setup(t);
+  s.voice.start('Please', 'hi-IN');
+  const r = s.instance;
+  r.onstart();
+  r.onnomatch();
+  assert.match(s.errors.at(-1), /no clear speech/i);
+  r.onresult({ results: [result('केदारनाथ tour', true)] });
+  r.onend();
+  assert.equal(s.errors.at(-1), '');
+  assert.equal(s.drafts.at(-1), 'Please केदारनाथ tour');
+});
+
+test('retracted interim words restore the typed draft and do not count as speech', (t) => {
+  const s = setup(t);
+  s.voice.start('Please', 'en-IN');
+  const r = s.instance;
+  r.onstart();
+  r.onresult({ results: [result('temporary')] });
+  r.onresult({ results: [] });
+  r.onend();
+  assert.equal(s.drafts.at(-1), 'Please');
+  assert.match(s.errors.at(-1), /no speech/i);
+});
+
+test('an invalid standard API does not mask a working prefixed implementation', () => {
+  const Recognition = class {};
+  assert.equal(getSpeechRecognition({ SpeechRecognition: {}, webkitSpeechRecognition: Recognition }), Recognition);
+  assert.equal(getSpeechRecognition({ SpeechRecognition: {} }), null);
+});
+
+test('network and unavailable-language failures preserve the transcript and allow another session', (t) => {
+  const s = setup(t);
+  for (const [code, message] of [['network', /connection/i], ['language-not-supported', /language/i]]) {
+    s.voice.start('Typed', 'hi-IN');
+    const r = s.instance;
+    r.onstart();
+    r.onresult({ results: [result('book a tour', true)] });
+    r.onerror({ error: code });
+    assert.match(s.errors.at(-1), message);
+    assert.equal(s.voice.isActive(), false);
+    assert.equal(s.drafts.at(-1), 'Typed book a tour');
+    assert.equal(r.aborted, true);
+  }
+  s.voice.start('Typed book a tour', 'en-IN');
+  s.instance.onstart();
+  s.instance.onend();
+  assert.equal(s.voice.isActive(), false);
+});
+
+test('a synchronous stop error unlocks the editor without discarding a transcript', (t) => {
+  class BrokenStop {
+    start() { this.onstart(); }
+    stop() { throw new Error('recognizer failed'); }
+    abort() {}
+  }
+  const s = setup(t, { Recognition: BrokenStop });
+  s.voice.start('Existing draft', 'en-IN');
+  s.voice.stop();
+  assert.equal(s.voice.isActive(), false);
+  assert.equal(s.phases.at(-1), 'idle');
+  assert.match(s.errors.at(-1), /could not start or finish/i);
+  assert.deepEqual(s.drafts, []);
+});
+
+test('complete interim transcript is never submitted by the recognition adapter itself', (t) => {
+  const s = setup(t);
+  s.voice.start('', 'en-IN');
+  s.instance.onstart();
+  s.instance.onresult({ results: [result('I want to book Kedarnath tour', true)] });
+  s.instance.onend();
+  assert.deepEqual(s.drafts, ['I want to book Kedarnath tour']);
+  assert.equal(s.voice.isActive(), false);
+});
