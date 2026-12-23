@@ -1,14 +1,17 @@
 // Web Speech API adapter. The browser owns audio capture and recognition;
 // TourMate only receives transcript text, and never submits it automatically.
-export const VOICE_LANGUAGES = [
-  { value: 'en-IN', label: 'English' },
-  { value: 'hi-IN', label: 'Hindi' },
-];
 export const MAX_ASSISTANT_DRAFT = 500;
 
 export function getSpeechRecognition(scope = typeof window === 'undefined' ? undefined : window) {
   if (!scope || scope.isSecureContext === false) return null;
   return [scope.SpeechRecognition, scope.webkitSpeechRecognition].find((api) => typeof api === 'function') || null;
+}
+
+// Use the browser's primary preferred language without adding UI controls.
+// The browser speech API still needs one recognition language per session.
+export function getVoiceLanguage(browser = typeof navigator === 'undefined' ? undefined : navigator) {
+  const preferred = browser?.language || browser?.languages?.[0] || '';
+  return /^hi(?:[-_]|$)/i.test(preferred) ? 'hi-IN' : 'en-IN';
 }
 
 export function voiceErrorMessage(code) {
@@ -25,7 +28,7 @@ export function voiceErrorMessage(code) {
     case 'network':
       return 'Voice recognition needs a working connection. Try again or type your question.';
     case 'language-not-supported':
-      return 'This voice language is not available in your browser. Try the other language or type.';
+      return 'Voice input is unavailable for your browser language. Type your question instead.';
     case 'start-timeout':
       return 'Microphone start timed out. Check microphone permission and try again.';
     case 'stop-timeout':
