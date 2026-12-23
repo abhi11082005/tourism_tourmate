@@ -96,7 +96,7 @@ test('smalltalk skips tools entirely and still answers', async () => {
   assert.equal(r.state.intent, 'smalltalk');
   assert.equal(r.state.toolResults.length, 0);
   assert.equal(r.calls.length, 0);
-  assert.equal(r.state.answer, 'Hello there');
+  assert.match(r.state.answer, /How can I help/);
 });
 
 test('discovery: "cheapest" uses the price-sorted listing and streams tokens', async () => {
@@ -105,15 +105,16 @@ test('discovery: "cheapest" uses the price-sorted listing and streams tokens', a
   const list = r.calls.find((c) => c.name === 'listTours');
   assert.equal(list.args[0].sort, 'price_asc');
   assert.equal(list.args[0].maxPrice, 1500);
-  assert.deepEqual(r.events.filter((e) => e.event === 'token').map((e) => e.data.token), ['Hello ', 'there']);
+  assert.equal(r.events.filter((e) => e.event === 'token').map((e) => e.data.token).join(''), r.state.answer);
   assert.ok(r.events.some((e) => e.event === 'sources'));
-  assert.ok(r.prompt.includes('Kashi Heritage Walk'), 'tool data reaches the model');
+  assert.match(r.state.answer, /Kashi Heritage Walk.*₹999/);
+  assert.equal(r.prompt, '', 'structured facts bypass language generation');
 });
 
 test('discovery: nearby without a location asks for one instead of guessing', async () => {
   const r = await run({ question: 'what is near me?' });
   assert.equal(r.called('findNearby'), false);
-  assert.match(r.prompt, /Use my location/);
+  assert.match(r.state.answer, /Use my location/);
 });
 
 test('discovery: nearby with a location queries the DB with those coordinates', async () => {
@@ -124,14 +125,14 @@ test('discovery: nearby with a location queries the DB with those coordinates', 
 });
 
 test('rag: tour page retrieval is scoped to that tour', async () => {
-  const r = await run({ question: 'What is the refund policy?', context: { tourId: TOUR } });
+  const r = await run({ question: 'What is the itinerary?', context: { tourId: TOUR } });
   const retrieve = r.calls.find((c) => c.name === 'retrieve');
   assert.equal(retrieve.args[0].tourId, TOUR);
-  assert.equal(r.called('queryOne'), true, 'policy tool ran for a refund question');
+  assert.equal(r.called('queryOne'), false, 'descriptive retrieval only');
 });
 
 test('rag: central chatbot (no tour) searches across published tours only', async () => {
-  const r = await run({ question: 'what does the itinerary include' });
+  const r = await run({ question: 'what is the itinerary' });
   assert.equal(r.called('retrieve'), false);
   const sql = r.calls.find((c) => c.name === 'query').args[0];
   assert.match(sql, /t\.is_published/);
@@ -142,7 +143,7 @@ test('live: seats for the weekend are read live for the tour on screen', async (
   assert.equal(r.state.intent, 'live');
   const cal = r.calls.find((c) => c.name === 'getCalendar');
   assert.equal(cal.args[0].tourId, TOUR);
-  assert.ok(r.prompt.includes('seatsLeft'));
+  assert.match(r.state.answer, /Open dates:/);
 });
 
 test('live: offers need no tour', async () => {
@@ -155,14 +156,14 @@ test('booking: quote is read-only and server-computed', async () => {
   const r = await run({ question: 'how much for 3 people?', context: { tourId: TOUR } });
   const quote = r.calls.find((c) => c.name === 'quote');
   assert.deepEqual(quote.args[0], { tourId: TOUR, slotId: undefined, seatCount: 3 });
-  assert.ok(r.prompt.includes('2997.00'));
+  assert.match(r.state.answer, /₹2,997/);
 });
 
 test('booking: no seat count -> prices ONE seat and says so, instead of asking', async () => {
   const r = await run({ question: 'I want to book this', context: { tourId: TOUR } });
   const quote = r.calls.find((c) => c.name === 'quote');
   assert.equal(quote.args[0].seatCount, 1);
-  assert.match(r.prompt, /ONE seat is priced/);
+  assert.match(r.state.answer, /One seat assumed/);
   assert.equal(uiBlocks(r).find((b) => b.type === 'quote').seatCount, 1);
 });
 
@@ -179,7 +180,7 @@ test('checkout state: guests are told to sign in and no service is called', asyn
   const id = '7d1f2c3a-1b2c-4d5e-8f90-123456789abc';
   const r = await run({ question: `status of booking ${id}` });
   assert.equal(r.called('getCheckoutState'), false);
-  assert.match(r.prompt, /sign in/);
+  assert.match(r.state.answer, /sign in/);
 });
 
 test('checkout state: passes the AUTHENTICATED user id, never one from the message', async () => {
@@ -208,7 +209,7 @@ test('checkout state: a 403 from the service becomes a failed lookup, not leaked
   });
   const result = r.state.toolResults.find((t) => t.name === 'checkout_state');
   assert.equal(result.ok, false);
-  assert.match(r.prompt, /lookup failed/);
+  assert.match(r.state.answer, /could not verify/);
 });
 
 test('a failing tool does not break the turn', async () => {
@@ -216,7 +217,7 @@ test('a failing tool does not break the turn', async () => {
     question: 'cheapest tour',
     depsOverrides: { tours: { listTours: async () => { throw new Error('db down'); } } },
   });
-  assert.equal(r.state.answer, 'Hello there');
+  assert.match(r.state.answer, /could not verify/);
   assert.equal(r.state.toolResults[0].ok, false);
 });
 
@@ -275,7 +276,7 @@ test('ui: a date with no open departure is reported, not priced', async () => {
   const r = await run({ question: `how much for 2 people on ${addDays(TODAY, 30)}`, context: { tourId: TOUR } });
   assert.equal(r.called('quote'), false);
   assert.equal(uiBlocks(r).length, 0);
-  assert.match(r.prompt, /no open departure/);
+  assert.match(r.state.answer, /no open departure/);
 });
 
 test('ui: availability and offers blocks', async () => {
@@ -341,3 +342,4 @@ test('ui: no checkout_state block for guests or when the service refuses', async
   });
   assert.equal(uiBlocks(refused).length, 0);
 });
+

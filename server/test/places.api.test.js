@@ -80,7 +80,7 @@ test('nearbyPlaces: field mask + key in headers only, radius enforced, curated d
     lng: 75.8513,
     radiusMeters: 5000,
     groups: ['attractions'],
-    loadCurated: async () => [{ id: 'c1', name: 'Amber Fort', lat: 26.9855, lng: 75.8513 }],
+    loadCurated: async () => [{ id: 'c1', name: 'Amber Fort', category: 'MUST_VISIT', lat: 26.9855, lng: 75.8513 }],
   });
 
   assert.deepEqual(out.items.map((p) => p.placeId), ['P_CAFE']);
@@ -375,3 +375,4 @@ test('Google errors keep a stable code and a sanitised status', async () => {
     (err) => err.code === 'GOOGLE_BAD_REQUEST' && err.details?.googleStatus === 'INVALID_ARGUMENT'
   );
 });
+

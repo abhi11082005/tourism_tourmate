@@ -107,8 +107,8 @@ test('a pasted tour link binds the chat to that tour and prices it', async () =>
   assert.equal(r.quote.tourTitle, 'Pink City Heritage Trail');
   assert.equal(r.quote.seatCount, 1, 'no count given -> one seat, adjustable on the card');
   assert.ok(r.events.some((e) => e.event === 'focus' && e.data.tourId === PINK));
-  assert.match(r.seen.prompt, /TOUR IN FOCUS: Pink City Heritage Trail/);
-  assert.match(r.seen.prompt, /CARDS SHOWN UNDER YOUR REPLY: quote/);
+  assert.match(r.state.answer, /Pink City Heritage Trail/);
+  assert.match(r.state.answer, /card/);
 });
 
 test('naming the tour with a long-form date books that departure (your exact sentence)', async () => {
@@ -160,8 +160,8 @@ test('seat count and date carry over: "for 2 people" after booking on a date', a
   assert.equal(r.quote.date, DEPART);
 });
 
-test('"yes" and "what happen" continue the previous topic instead of starting a new search', async () => {
-  for (const q of ['yes', 'what happen', 'ok what happens']) {
+test('"yes" and contextual consent continue the previous topic instead of starting a new search', async () => {
+  for (const q of ['yes', 'ok what happens']) {
     const r = await turn({
       question: q,
       context: { focusTourId: PINK },
@@ -170,6 +170,19 @@ test('"yes" and "what happen" continue the previous topic instead of starting a 
     assert.equal(r.state.intent, 'booking', q);
     assert.ok(r.quote, `${q} -> a price card`);
   }
+});
+
+test('an explicit recap does not silently generate another quote or invent a price', async () => {
+  const r = await turn({
+    question: 'what happen',
+    context: { focusTourId: PINK },
+    history: [{ role: 'assistant', content: 'Want me to price it?', intent: 'booking' }],
+  });
+  assert.equal(r.state.intent, 'followup');
+  assert.equal(r.called('quote'), false);
+  assert.match(r.state.answer, /We were discussing Pink City Heritage Trail/);
+  assert.ok(!r.state.answer.includes('₹'));
+  assert.deepEqual(r.state.sources, []);
 });
 
 test('"yes" with no history at all still answers (shows tours) rather than failing', async () => {
@@ -183,13 +196,13 @@ test('wants to book but no tour anywhere: shows tours to pick, never a dead-end 
   const r = await turn({ question: 'i want to book tours' });
   assert.equal(r.called('quote'), false);
   assert.equal(r.blocks[0].type, 'tour_cards');
-  assert.match(r.seen.prompt, /have not chosen a tour/);
+  assert.match(r.state.answer, /Which tour would you like/);
 });
 
 test('"is there any seat available" with no tour also offers tours to choose from', async () => {
   const r = await turn({ question: 'is there any seat available or not' });
   assert.equal(r.blocks[0].type, 'tour_cards');
-  assert.match(r.seen.prompt, /have not chosen a tour/);
+  assert.match(r.state.answer, /Which tour would you like/);
 });
 
 test('"tour in ballia" with none there: says so and still shows real tours', async () => {
@@ -198,7 +211,7 @@ test('"tour in ballia" with none there: says so and still shows real tours', asy
     tours: ({ q }) => (q ? { total: 0, items: [] } : { total: 1, items: [{ id: PINK, title: 'Pink City Heritage Trail', slug: 'pink-city-heritage-trail', tour_type: 'HERITAGE', base_price: '8499.00', duration_days: 3, duration_nights: 2 }] }),
   });
   assert.equal(r.calls.filter((c) => c.name === 'listTours').length, 2, 'retried without the term');
-  assert.match(r.seen.prompt, /no tours matching "ballia"/);
+  assert.match(r.state.answer, /could not find tours for “ballia”/);
   assert.equal(r.blocks[0].type, 'tour_cards');
 });
 
@@ -210,70 +223,45 @@ test('"which tour is near my location" finds the traveller\'s city, then its tou
 
 test('without a location it asks them to tap the button', async () => {
   const r = await turn({ question: 'which tour is near my location' });
-  assert.match(r.seen.prompt, /Use my location/);
+  assert.match(r.state.answer, /Use my location/);
 });
 
 /* ------------------------------------------------------------- blank / cut-off / failing model */
 
-test('model returns nothing -> the traveller still gets a real answer from the data', async () => {
+test('structured quote never calls a model that would invent a lower price', async () => {
+  let called = false;
   const r = await turn({
     question: `i want to book pink city heritage trail on ${longDate(DEPART)}`,
-    stream: async () => '',
+    stream: async () => { called = true; return 'Booking confirmed for ₹1'; },
   });
-  assert.ok(r.state.answer.length > 20);
-  assert.match(r.state.answer, /8,499|₹/);
-  assert.equal(r.tokens, r.state.answer, 'what is stored is what was streamed');
-  assert.ok(r.warnings.some(([, msg]) => /no text/.test(msg)));
+  assert.equal(called, false);
+  assert.match(r.state.answer, /₹8,499/);
+  assert.equal(r.tokens, r.state.answer);
 });
 
-test('model whitespace-only is treated as empty', async () => {
-  const r = await turn({ question: 'cheapest tour', stream: async (_m, { onToken }) => { onToken('  \n'); return '  \n'; } });
-  assert.ok(r.state.answer.trim().length > 0);
-});
-
-test('model throws (rate limit, outage) -> answer from the data, not an error', async () => {
-  const r = await turn({ question: 'i want to book tours', stream: async () => { throw new Error('LLM 429'); } });
+test('structured discovery is still available when the model is down', async () => {
+  const r = await turn({ question: 'cheapest tour', stream: async () => { throw new Error('LLM 429'); } });
   assert.match(r.state.answer, /Pink City Heritage Trail/);
-  assert.ok(r.warnings.some(([, msg]) => /model call failed/.test(msg)));
+  assert.equal(r.tokens, r.state.answer);
 });
 
-test('model fails mid-sentence -> what already reached the browser is kept, not duplicated', async () => {
-  const r = await turn({
-    question: 'cheapest tour',
-    stream: async (_m, { onToken }) => { onToken('The cheapest is '); throw new Error('socket hang up'); },
-  });
-  assert.equal(r.state.answer, 'The cheapest is ');
-  assert.equal(r.tokens, 'The cheapest is ');
-});
-
-test('hitting the token limit is logged', async () => {
-  const r = await turn({
-    question: 'cheapest tour',
-    stream: async (_m, { onToken, onFinish }) => { onToken('Short answer'); onFinish('length'); return 'Short answer'; },
-  });
-  assert.ok(r.warnings.some(([, msg]) => /token limit/.test(msg)));
-});
-
-test('an aborted request (traveller left) is not turned into a fallback answer', async () => {
+test('an aborted request does not publish an answer', async () => {
   const controller = new AbortController();
   const { deps } = makeDeps();
+  controller.abort(new Error('aborted'));
   const graph = buildAssistantGraph({
     tools: buildTools(deps),
-    llm: { configured: false, completeJson: async () => '', stream: async () => { controller.abort(); throw new Error('aborted'); } },
-    resolveTour: createTourResolver({ db: { query: async () => ({ rows: CATALOG }) } }),
+    llm: { configured: false, completeJson: async () => '', stream: async () => '' },
   });
   await assert.rejects(() => graph.invoke(
-    { question: 'cheapest tour', history: [], context: { tourId: null, user: null, location: null, focusTourId: null } },
+    { question: 'cheapest tour', history: [], context: { tourId: null, user: null, location: null } },
     { configurable: { emit: () => {}, signal: controller.signal } }
   ));
 });
 
-/* ------------------------------------------------------------- what the model is told */
-
-test('the prompt no longer promises a human follow-up that does not exist', async () => {
+test('no match never promises follow-up', async () => {
   const r = await turn({ question: 'is there any tour in ballia' });
-  assert.ok(!/operations team/i.test(r.seen.system + r.seen.prompt));
-  assert.match(r.seen.system, /NEVER say you will check with a team/);
+  assert.ok(!/operations team|get back to you|let you know/i.test(r.state.answer));
 });
 
 /* ------------------------------------------------------------- resolver + fallback units */
@@ -312,3 +300,4 @@ test('fallback answers use only tool data and never promise follow-up', () => {
   }
   assert.match(fallbackAnswer({ toolResults: [] }), /try asking in a different way/);
 });
+

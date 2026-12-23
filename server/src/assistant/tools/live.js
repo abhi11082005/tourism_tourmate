@@ -21,6 +21,8 @@ export function liveTools(deps) {
         const from = dateRange?.from ?? today;
         const to = dateRange?.to ?? addDays(from, 30);
 
+        const tour = await deps.db.queryOne('SELECT title, slug FROM tours WHERE id = $1 AND is_published', [ctx.tourId]);
+        if (!tour) return { data: { needsTour: true } };
         const calendar = await deps.booking.getCalendar({ tourId: ctx.tourId, from, to });
         const open = calendar.filter((d) => d.isOpen && d.date >= today);
 
@@ -33,11 +35,13 @@ export function liveTools(deps) {
         }));
         return {
           data: {
+            tour: tour.title,
+            slug: tour.slug,
             from,
             to,
             seatCountAsked: seatCount ?? null,
             // A real answer, not an empty one: every open date in the window is full.
-            allSoldOut: dates.length > 0 && dates.every((d) => d.soldOut),
+            allSoldOut: open.length > 0 && open.every((d) => d.availableSeats < 1),
             dates,
           },
           sources: [{ kind: 'live', ref: 'availability' }],
@@ -103,3 +107,4 @@ export function liveTools(deps) {
     },
   ];
 }
+

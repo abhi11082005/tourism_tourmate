@@ -1,6 +1,8 @@
 import { ThinkingDots } from './Spinner.jsx';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Mic, Square } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { assistantSources } from '../lib/assistantSources.js';
 import {
   createAssistantVoice,
   getSpeechRecognition,
@@ -20,9 +22,8 @@ import AssistantMessage from './assistant/AssistantMessage.js';
  *   - anywhere else (no `tourId`): the central chatbot — discover tours, offers,
  *     places near you.
  *
- * The answer is streamed, so the first words land in a few hundred milliseconds
- * even when the model takes two seconds to finish — that is how the 3-second
- * budget is met without a faster model.
+ * The server emits grounded text after selecting evidence; structured cards
+ * may arrive earlier while the answer is being prepared.
  *
  * Tokens are buffered and flushed once per animation frame. Calling setState on
  * every token (there can be 200) is what makes a streaming chat stutter.
@@ -108,7 +109,7 @@ export default function AssistantPanel({ tourId, requestedPrompt, active = true 
     const controller = new AbortController();
     loadAssistantHistory({ signal: controller.signal }).then((past) => {
       if (!controller.signal.aborted && past.length) {
-        setMessages((prev) => (prev.length ? prev : past.map((m) => ({ role: m.role, text: m.text }))));
+        setMessages((prev) => (prev.length ? prev : past.map((m) => ({ role: m.role, text: m.text, sources: assistantSources(m.sources) }))));
       }
     });
     return () => controller.abort();
@@ -186,7 +187,7 @@ export default function AssistantPanel({ tourId, requestedPrompt, active = true 
           { tourId, message: trimmed, ...(shared ? { location: shared } : {}) },
           {
             signal: controller.signal,
-            onSources: (sources) => patchLast(() => ({ sources })),
+            onSources: (sources) => patchLast(() => ({ sources: assistantSources(sources) })),
             onUi: (blocks) => patchLast((m) => ({ blocks: [...(m.blocks ?? []), ...blocks] })),
             onToken: (token) => {
               bufferRef.current += token;
@@ -246,6 +247,7 @@ export default function AssistantPanel({ tourId, requestedPrompt, active = true 
         )}
 
         {messages.map((m, i) => {
+          const sources = assistantSources(m.sources);
           const isUser = m.role === 'user';
           const waiting = !m.text && streaming && i === messages.length - 1;
           return (
@@ -263,10 +265,19 @@ export default function AssistantPanel({ tourId, requestedPrompt, active = true 
                       ? <span className="whitespace-pre-wrap">{m.text}</span>
                       : <AssistantMessage text={m.text} streaming={streaming && i === messages.length - 1} />
                     : <ThinkingDots />}
-                  {m.role === 'assistant' && m.sources?.length > 0 && (
-                    <p className="faint mt-2 text-[11px]">
-                      from: {m.sources.map((s) => s.ref ?? s.kind).join(', ')}
-                    </p>
+                  {!isUser && m.text && sources.length > 0 && (
+                    <div className="mt-2 border-t border-sand-300/70 pt-2 text-xs dark:border-ink-600" aria-label="Sources">
+                      <details>
+                        <summary className="cursor-pointer font-medium">Sources ({sources.length})</summary>
+                        <ul className="mt-1.5 space-y-1">
+                          {sources.map((source) => (
+                            <li key={source.label + '|' + source.href} className="break-words">
+                              {source.href ? <Link className="underline underline-offset-2" to={source.href}>{source.label}</Link> : <span>{source.label}</span>}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    </div>
                   )}
                 </article>
               )}
@@ -357,3 +368,4 @@ export default function AssistantPanel({ tourId, requestedPrompt, active = true 
     </section>
   );
 }
+

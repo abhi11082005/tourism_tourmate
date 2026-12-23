@@ -79,8 +79,8 @@ export async function setConversationState(conversationId, state) {
 /** Most recent messages, oldest first, for prompt history and for replay. */
 export async function recentMessages(conversationId, limit = 10) {
   const { rows } = await query(
-    `SELECT role, content, intent, created_at
-       FROM (SELECT role, content, intent, created_at
+    `SELECT role, content, intent, created_at, tool_calls
+       FROM (SELECT role, content, intent, created_at, tool_calls
                FROM assistant_messages
               WHERE conversation_id = $1
               ORDER BY created_at DESC
@@ -101,3 +101,4 @@ export async function appendMessage({ conversationId, role, content, intent = nu
     conversationId,
   ]);
 }
+

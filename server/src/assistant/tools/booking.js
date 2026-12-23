@@ -63,9 +63,11 @@ export function bookingTools(deps) {
         return {
           data: {
             tour: tourRow?.title ?? null,
+            slug: tourRow?.slug ?? null,
             seatCount,
             seatCountAssumed,
             date: slot?.date ?? null,
+            seatsLeft: slot?.availableSeats ?? null,
             // The live festival campaign, priced by the same floor rule checkout uses. The card applies it
             // when the traveller holds seats, so the sentence and the card say the same thing.
             campaign: campaign && saves > 0
@@ -142,3 +144,4 @@ export function bookingTools(deps) {
     },
   ];
 }
+
