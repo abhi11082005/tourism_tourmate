@@ -1,7 +1,7 @@
 import { StateGraph, START, END } from '@langchain/langgraph';
 import { AssistantState } from './state.js';
 import { classifyIntent } from './intent.js';
-import { selectTools } from './tools/index.js';
+import { selectTools, searchTerm } from './tools/index.js';
 import { fallbackAnswer } from './fallback.js';
 import { classifyData, classifyError, STATUS } from './result.js';
 import { readMemory, memoryEntities, nextMemory } from './memory.js';
@@ -68,8 +68,8 @@ function notes(results) {
     if (d.comparison && d.missingTerms?.length) out.push('No published tours found for: ' + d.missingTerms.join(', ') + '. Do not invent matches.');
     if (d.needsLocation) out.push('Ask the traveller to tap "Use my location" (or name a city) to find places nearby.');
     if (d.needsTour) out.push('Ask which tour they mean, or suggest opening a tour page.');
-    if (d.chooseTour) out.push('They want to book or check seats but have not chosen a tour: tell them to tap one of the tours shown below, or name it.');
-    if (d.noMatchForTerm) out.push(`There are no tours matching "${d.noMatchForTerm}": say so plainly, then point to the other tours shown below.`);
+    if (d.chooseTour) out.push(d.tours?.length ? 'They want to book or check seats but have not chosen a tour: tell them to tap one of the tours shown below, or name it.' : 'Ask which published tour they mean; there are no matching options to display.');
+    if (d.noMatchForTerm) out.push(`There are no tours matching "${d.noMatchForTerm}": say so plainly.` + (d.tours?.length ? " Point to the alternative tours below." : " Ask for a corrected tour name."));
     if (d.seatCountAssumed) out.push('They did not say how many travellers, so ONE seat is priced: say they can change seats and date on the card below.');
     if (d.nearCity === null) out.push('You could not tell which city they are in, so you cannot list tours near them.');
     if (d.nearCity && !d.tours?.length) out.push(`There are no tours in ${d.nearCity} right now.`);
@@ -152,11 +152,12 @@ export function buildAssistantGraph({ tools, llm, resolveTour = null, log = {} }
     // Which tour is this about? What the traveller names beats the page they happen to be on,
     // which beats the tour this conversation last discussed. A lookup failure only means "no tour".
     let named = null;
-    if (resolveTour) named = await resolveTour.resolve(state.question).catch(() => null);
-    const tourId =
-      named?.tourId ?? pageTourId ?? state.context.focusTourId ?? readMemory(state.context.memory).selectedTourId ?? null;
-    let tour = named;
-    if (!tour && tourId && resolveTour) tour = await resolveTour.describe(tourId).catch(() => null);
+    let ambiguous = false;
+    if (resolveTour?.resolveDetailed) {
+      const found = await resolveTour.resolveDetailed(state.question).catch(() => null);
+      named = found?.match ?? null;
+      ambiguous = Boolean(found?.ambiguous);
+    } else if (resolveTour) named = await resolveTour.resolve(state.question).catch(() => null);
 
     // Classification leans on the page tour only: a tour named in the message or remembered
     // from before must not turn "yes" into a question about that tour.
@@ -168,6 +169,15 @@ export function buildAssistantGraph({ tools, llm, resolveTour = null, log = {} }
       memory: prevMemory,
       llm,
     });
+    // Do not carry an older tour into a booking request which explicitly names
+    // a different (unknown or ambiguous) tour. Let search offer matching choices.
+    const explicitBookingTarget = intent === 'booking' && /\b(?:book|reserve)\b.*\b(?:tours?|trips?|packages?)\b/i.test(state.question) && Boolean(searchTerm(state.question));
+    const waitingForChoice = ['booking','live'].includes(intent) && prevMemory.pendingAction === 'choose_tour';
+    const needsChoice = !named && (ambiguous || explicitBookingTarget || waitingForChoice);
+    const tourId = needsChoice ? null :
+      named?.tourId ?? pageTourId ?? state.context.focusTourId ?? prevMemory.selectedTourId ?? null;
+    let tour = named;
+    if (!tour && tourId && resolveTour) tour = await resolveTour.describe(tourId).catch(() => null);
     emit('intent', { intent, source });
     if (tour) emit('focus', { tourId: tour.tourId, title: tour.title, slug: tour.slug });
 

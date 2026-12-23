@@ -83,7 +83,7 @@ export function selectTools({ intent, entities, question, context }) {
         return [{ name: 'checkout_state', args: {} }];
       }
       // Wants to book but has not said which tour: put the tours in front of them.
-      if (!context.tourId) return [{ name: 'search_tours', args: { forBooking: true } }];
+      if (!context.tourId) return [{ name: 'search_tours', args: { term: searchTerm(question), forBooking: true } }];
       return [{ name: 'price_quote', args: { seatCount: e.seatCount, dateRange: e.dateRange, dateProblem: e.dateProblem } }];
     }
 
@@ -102,7 +102,7 @@ const FILLER =
 const MONTHS_RE = 'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?';
 
 /** Strip filler, dates and counts so "i want to book on 21 november" leaves nothing to search for. */
-function searchTerm(question) {
+export function searchTerm(question) {
   const cleaned = question
     .replace(/https?:\/\/\S+/gi, ' ')
     .replace(new RegExp(`\\b\\d{1,2}(?:st|nd|rd|th)?\\s*(?:of\\s+)?(?:${MONTHS_RE})\\b(?:\\s*\\d{4})?`, 'gi'), ' ')

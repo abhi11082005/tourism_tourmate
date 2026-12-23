@@ -49,7 +49,7 @@ export function discoveryTools(deps) {
         let noMatchForTerm = null;
         if (!items.length && term) {
           noMatchForTerm = term;
-          ({ items, total } = await deps.tours.listTours({ sort: 'popular', limit: 5 }));
+          if (!forBooking) ({ items, total } = await deps.tours.listTours({ sort: 'popular', limit: 5 }));
         }
 
         const tours = items.map(card);
