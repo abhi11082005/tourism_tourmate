@@ -45,6 +45,7 @@ export function fallbackAnswer(state) {
     if (d.chooseTour && d.tours?.length) {
       return `Which tour would you like? Pick one below: ${list(d.tours.slice(0, 3).map((t) => t.title))}.`;
     }
+    if (d.noMatchForTerm && !d.tours?.length) return 'No published tour matched “' + d.noMatchForTerm + '”. Check the name or ask for other tours.';
     if (d.noMatchForTerm && d.tours?.length) {
       return `I could not find tours for “${d.noMatchForTerm}”. These are popular right now: ${list(d.tours.slice(0, 3).map((t) => t.title))}.`;
     }

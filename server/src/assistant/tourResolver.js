@@ -11,6 +11,8 @@
  */
 
 const TITLE_STOP = new Set(['the', 'and', 'for', 'tour', 'tours', 'trip', 'package', 'packages']);
+// Category and marketing words alone cannot choose a payable package.
+const GENERIC_LEAD = new Set(['heritage','adventure','spiritual','nature','culinary','nightlife','budget','luxury','premium','divine','scenic','best','guided','group','city','weekend','family','festival','pilgrimage','mountain','trek','walk','trail','yatra','beach']);
 const SLUG_IN_URL = /\/tours\/([a-z0-9][a-z0-9-]*)/i;
 
 const words = (text) =>
@@ -45,13 +47,13 @@ export function createTourResolver({ db, ttlMs = 60_000, clock = Date.now }) {
   }
 
   /** The tour named in the message, or null when none (or several) fit. */
-  async function resolve(question) {
+  async function resolveDetailed(question) {
     const tours = await catalogue();
 
     const slug = question.match(SLUG_IN_URL)?.[1]?.toLowerCase();
     if (slug) {
       const hit = tours.find((t) => t.slug === slug);
-      if (hit) return { tourId: hit.id, slug: hit.slug, title: hit.title };
+      if (hit) return { match: { tourId: hit.id, slug: hit.slug, title: hit.title }, ambiguous: false };
     }
 
     const said = new Set(words(question));
@@ -61,13 +63,27 @@ export function createTourResolver({ db, ttlMs = 60_000, clock = Date.now }) {
       .filter(({ t, hits }) => hits >= 2 && hits / t.tokens.length >= 0.75)
       .sort((a, b) => b.hits / b.t.tokens.length - a.hits / a.t.tokens.length || b.hits - a.hits);
 
-    if (!scored.length) return null;
     const [best, runnerUp] = scored;
     const ratio = (x) => x.hits / x.t.tokens.length;
-    // Two tours fit equally well: do not guess which one was meant.
-    if (runnerUp && ratio(runnerUp) === ratio(best) && runnerUp.hits === best.hits) return null;
-    return { tourId: best.t.id, slug: best.t.slug, title: best.t.title };
+    // Named destinations are often shorter than a full catalogue title ("Kedarnath").
+    // Only a distinctive leading title token may qualify on its own; never select
+    // a package if multiple published titles share it.
+    const leading = tours.filter(t => {
+      const lead = t.tokens[0];
+      return lead && !GENERIC_LEAD.has(lead) && /^[a-z]+$/.test(lead) && said.has(lead);
+    });
+    if (best) {
+      if (runnerUp && ratio(runnerUp) === ratio(best) && runnerUp.hits === best.hits) return { match: null, ambiguous: true };
+      // If another destination is also named, don't silently choose one for a quote.
+      if (leading.some(t => t.id !== best.t.id && t.tokens[0] !== best.t.tokens[0])) return { match: null, ambiguous: true };
+      return { match: { tourId: best.t.id, slug: best.t.slug, title: best.t.title }, ambiguous: false };
+    }
+    if (leading.length !== 1) return { match: null, ambiguous: leading.length > 1 };
+    const hit = leading[0];
+    return { match: { tourId: hit.id, slug: hit.slug, title: hit.title }, ambiguous: false };
   }
+
+  async function resolve(question) { return (await resolveDetailed(question)).match; }
 
   /** Catalogue entry for a tour id (page or conversation focus), for naming it in the reply. */
   async function describe(tourId) {
@@ -76,5 +92,5 @@ export function createTourResolver({ db, ttlMs = 60_000, clock = Date.now }) {
     return hit ? { tourId: hit.id, slug: hit.slug, title: hit.title } : null;
   }
 
-  return { resolve, describe };
+  return { resolve, resolveDetailed, describe };
 }
