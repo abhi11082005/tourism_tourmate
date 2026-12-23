@@ -15,7 +15,7 @@ import { Empty, ErrorNote, Loading, SectionHeader } from '../../components/ui.js
  */
 
 const FILTERS = [
-  ['ALL', 'Everything'],
+  ['ALL', 'All'],
   ['REVIEW', 'Reviews'],
   ['COMMENT', 'Comments'],
 ];
@@ -29,30 +29,19 @@ export default function Reviews() {
     staleTime: 60_000,
   });
 
-  if (isPending) return <Loading label="Loading what you have written…" />;
+  if (isPending) return <Loading label="Loading reviews…" />;
   if (isError) return <ErrorNote error={error} />;
 
   const all = data.activity ?? [];
   const items = filter === 'ALL' ? all : all.filter((a) => a.kind === filter);
-  const reviewCount = all.filter((a) => a.kind === 'REVIEW').length;
 
   return (
     <div className="space-y-4">
-      <SectionHeader
-        title="Reviews & comments"
-        hint={
-          all.length === 0
-            ? 'Everything you write on a tour is collected here.'
-            : `${reviewCount} ${reviewCount === 1 ? 'review' : 'reviews'} and ${
-                all.length - reviewCount
-              } ${all.length - reviewCount === 1 ? 'comment' : 'comments'}.`
-        }
-      />
+      <SectionHeader title="Reviews & comments" />
 
       {all.length === 0 ? (
         <Empty
-          title="You haven't written anything yet"
-          hint="Reviews help other travellers pick a tour — and they are the fastest way to remember your own."
+          title="No reviews or comments yet"
           actionTo="/"
           actionLabel="Browse tours"
         />
@@ -83,7 +72,7 @@ export default function Reviews() {
 
           {items.length === 0 ? (
             <p className="muted py-6 text-center text-sm">
-              Nothing of that kind yet.
+              No results.
             </p>
           ) : (
             <ul className="space-y-3">
@@ -124,7 +113,7 @@ export default function Reviews() {
                       to={`/tours/${a.tourSlug}#reviews`}
                       className="faint text-xs underline"
                     >
-                      {a.kind === 'REVIEW' ? 'See it on the tour page' : 'See the thread'}
+                      {a.kind === 'REVIEW' ? 'View review' : 'View thread'}
                     </Link>
                   </p>
                 </li>
