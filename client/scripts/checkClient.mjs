@@ -96,6 +96,10 @@ function stripLiterals(src) {
         if (src[j] === '[') {
           while (j < src.length && src[j] !== ']') j += 1;
         }
+        // A slash immediately after a JSX interpolation can be literal text,
+        // as in {count}/2000</span> or {price}/seat</>. The slash in the
+        // closing JSX tag must not be consumed as a regex terminator.
+        if (prevSignificant === '}' && src[j] === '<' && src[j + 1] === '/') break;
         if (src[j] === '/') {
           closed = true;
           break;
