@@ -108,7 +108,7 @@ export default function MyBookings() {
                 type="button"
                 className="btn-ghost"
                 disabled={busyId === b.id}
-                onClick={() => cancel.mutate(b.id)}
+                onClick={() => { if (window.confirm('Cancel this booking? Any refund is subject to the tour policy.')) cancel.mutate(b.id); }}
               >
                 {busyId === b.id ? 'Cancelling…' : 'Cancel'}
               </button>

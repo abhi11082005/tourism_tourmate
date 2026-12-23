@@ -34,6 +34,11 @@ export function fallbackAnswer(state) {
     if (d.needsLocation) return 'Tap “Use my location” below and I will look for places near you.';
     if (d.requiresAuth) return 'Please sign in so I can look up your booking.';
     if (d.needsBookingId) return 'Which booking? Send me the booking reference or id.';
+    if (d.managementNotFound) return 'I could not find that booking in your account. Check the reference in My Trips.';
+    if (d.management === 'cancellation_preview') return `Booking ${d.reference}: ${d.bookingStatus}. ${d.estimatedRefund == null ? 'No refund estimate available.' : 'Estimated refund under the policy: ' + inr(d.estimatedRefund) + '.'} Nothing has been cancelled. Review My Trips.`;
+    if (d.management === 'refund_status') return `Booking ${d.reference}: ${d.recordedRefundAmount == null ? 'No refund is recorded yet.' : 'Recorded refund: ' + inr(d.recordedRefundAmount) + '.'} Check Payments & refunds for details.`;
+    if (d.management === 'reschedule_options') return d.dates?.length ? 'These dates currently have enough seats. Changes are not automatic; contact support to request a new date.' : 'No alternative dates with enough seats were found in that window. Contact support for assistance.';
+    if (d.comparison) return (d.missingTerms?.length ? 'No match for ' + list(d.missingTerms) + '. ' : '') + (d.tours?.length ? list(d.tours.map(t => t.title + ' (' + inr(t.basePrice) + ' base per seat)')) : 'No published tours matched.') + ' Base prices exclude optional extras.';
     if (d.noDeparture) return `There is no open departure on ${d.noDeparture}. Pick another date on the tour page.`;
     if (d.needsTour) return 'Which tour do you mean? Name it, or open its page and ask there.';
 

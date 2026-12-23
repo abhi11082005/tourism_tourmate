@@ -32,7 +32,7 @@ export function classifyData(data = {}) {
   if (data.needsCoupon) return { status: STATUS.NEEDS_INPUT, missing: 'couponCode' };
   if (data.requiresAuth) return { status: STATUS.NEEDS_INPUT, missing: 'signIn' };
 
-  if (data.noDeparture || data.couponProblem) return { status: STATUS.EMPTY, missing: null };
+  if (data.managementNotFound || data.noDeparture || data.couponProblem) return { status: STATUS.EMPTY, missing: null };
   if (data.nearCity === null) return { status: STATUS.NEEDS_INPUT, missing: 'location' };
 
   const lists = LIST_KEYS.filter((k) => Array.isArray(data[k]));

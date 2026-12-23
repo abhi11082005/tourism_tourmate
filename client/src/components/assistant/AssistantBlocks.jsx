@@ -133,6 +133,24 @@ function Block({ block }) {
       return <Availability dates={block.dates} />;
     case 'quote':
       return <QuoteCard block={block} />;
+    case 'booking_management':
+      return <section className="card space-y-2 p-3 text-sm" aria-label="Booking assistance">
+        <p className="font-semibold">{block.tour} · {block.reference}</p>
+        <p>{titleCase(block.bookingStatus)} · {block.date}</p>
+        {block.management === 'cancellation_preview' && <>
+          {block.estimatedRefund != null && <p>Estimated refund: {inr(block.estimatedRefund)} (not processed)</p>}
+          <Link to="/dashboard/trips" className="btn-primary w-full">Review booking in My Trips</Link>
+        </>}
+        {block.management === 'refund_status' && <>
+          <p>{block.recordedRefundAmount == null ? 'No refund recorded' : 'Recorded refund: ' + inr(block.recordedRefundAmount)}</p>
+          <Link to="/dashboard/payments" className="btn-primary w-full">View payments &amp; refunds</Link>
+        </>}
+        {block.management === 'reschedule_options' && <>
+          <Availability dates={block.dates ?? []} />
+          <p>These are available dates only; your booking has not changed.</p>
+          <Link to="/dashboard/support" className="btn-primary w-full">Request help changing dates</Link>
+        </>}
+      </section>;
     case 'checkout_state':
       return <CheckoutState block={block} />;
     default:
