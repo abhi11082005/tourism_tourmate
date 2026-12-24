@@ -34,19 +34,26 @@ export function scoop(pile, left, x, reach) {
 export const grow = (r, taken) => Math.min(MAX_R, Math.sqrt(r * r + taken * 1.6));
 
 /**
- * Where a released ball comes to rest: on a smaller-or-similar ball's bigger
- * neighbour below (snapped to its centre, so stacking is easy), else on the floor.
+ * Where every loose ball belongs. Balls over the same spot form one column,
+ * biggest at the bottom, so a big ball dropped on a small one pushes it up and
+ * two balls can never sit inside each other. Returns a Map of ball -> { x, y, on }.
  */
-export function restingPlace(ball, others, floor) {
-  let best = { y: floor - ball.r, x: ball.x, on: null };
-  for (const o of others) {
-    const top = o.y - o.r;
-    const fits = ball.r <= o.r * 1.1;
-    const over = Math.abs(ball.x - o.x) <= o.r;
-    const y = top - ball.r * 0.75; // sink in a little
-    if (fits && over && ball.y <= o.y && y < best.y) best = { y, x: o.x, on: o };
+export function stackBalls(balls, floor) {
+  const columns = [];
+  const places = new Map();
+  for (const ball of [...balls].sort((a, b) => b.r - a.r)) {
+    const column = columns.find((c) => Math.abs(ball.x - c.x) <= c.baseR);
+    if (!column) {
+      columns.push({ x: ball.x, baseR: ball.r, top: ball, y: floor - ball.r });
+      places.set(ball, { x: ball.x, y: floor - ball.r, on: null });
+    } else {
+      const y = column.y - column.top.r - ball.r * 0.75; // sink in a little
+      places.set(ball, { x: column.x, y, on: column.top });
+      column.top = ball;
+      column.y = y;
+    }
   }
-  return best;
+  return places;
 }
 
 /** Slowly refills scooped columns, so there is always snow to roll again. */

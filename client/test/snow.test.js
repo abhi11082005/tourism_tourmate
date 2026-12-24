@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_R, grow, regrow, restingPlace, scoop, settle } from '../src/lib/snow.js';
+import { MAX_R, grow, regrow, scoop, settle, stackBalls } from '../src/lib/snow.js';
 
 test('a pile never exceeds its maximum depth', () => {
   const pile = new Float32Array(20);
@@ -27,18 +27,34 @@ test('a ball grows with snow but stops at the maximum', () => {
   assert.equal(grow(8, 1e6), MAX_R);
 });
 
-test('a small ball dropped over a big one stacks on its centre', () => {
-  const base = { x: 100, y: 470, r: 30 };
-  const rest = restingPlace({ x: 115, y: 300, r: 20 }, [base], 500);
-  assert.equal(rest.on, base);
-  assert.equal(rest.x, 100);
-  assert.ok(rest.y < base.y - base.r);
+test('a small ball over a big one sits on its centre', () => {
+  const big = { x: 100, y: 0, r: 26 };
+  const small = { x: 115, y: -200, r: 14 };
+  const places = stackBalls([small, big], 0);
+  assert.equal(places.get(small).on, big);
+  assert.equal(places.get(small).x, 100);
 });
 
-test('a big ball does not stack on a small one, and a miss lands on the floor', () => {
-  const small = { x: 100, y: 490, r: 10 };
-  assert.equal(restingPlace({ x: 100, y: 300, r: 30 }, [small], 500).on, null);
-  assert.equal(restingPlace({ x: 300, y: 300, r: 8 }, [small], 500).y, 492);
+test('a big ball dropped on a small one goes underneath and lifts it', () => {
+  const small = { x: 100, y: -10, r: 10 };
+  const big = { x: 104, y: -200, r: 25 };
+  const places = stackBalls([small, big], 0);
+  assert.equal(places.get(big).y, -25);
+  assert.equal(places.get(small).on, big);
+});
+
+test('balls in one column never share a place, whatever the order', () => {
+  const balls = [10, 26, 18, 18].map((r) => ({ x: 100, y: 0, r }));
+  const ys = [...stackBalls(balls, 0).values()].map((p) => p.y);
+  assert.equal(new Set(ys).size, balls.length);
+});
+
+test('balls far apart each rest on the floor', () => {
+  const a = { x: 100, y: 0, r: 20 };
+  const b = { x: 300, y: 0, r: 8 };
+  const places = stackBalls([a, b], 0);
+  assert.equal(places.get(a).y, -20);
+  assert.equal(places.get(b).y, -8);
 });
 
 test('scooped snow grows back without lowering deeper columns', () => {
