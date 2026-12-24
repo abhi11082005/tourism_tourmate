@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_R, grow, restingPlace, scoop, settle } from '../src/lib/snow.js';
+import { MAX_R, grow, regrow, restingPlace, scoop, settle } from '../src/lib/snow.js';
 
 test('a pile never exceeds its maximum depth', () => {
   const pile = new Float32Array(20);
@@ -39,4 +39,10 @@ test('a big ball does not stack on a small one, and a miss lands on the floor', 
   const small = { x: 100, y: 490, r: 10 };
   assert.equal(restingPlace({ x: 100, y: 300, r: 30 }, [small], 500).on, null);
   assert.equal(restingPlace({ x: 300, y: 300, r: 8 }, [small], 500).y, 492);
+});
+
+test('scooped snow grows back without lowering deeper columns', () => {
+  const pile = new Float32Array([0, 4.5, 11]);
+  regrow(pile, 1, 5);
+  assert.deepEqual([...pile], [1, 5, 11]);
 });

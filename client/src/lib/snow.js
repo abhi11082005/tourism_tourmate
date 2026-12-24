@@ -5,7 +5,7 @@
 
 export const COL = 4;
 export const MIN_R = 7;
-export const MAX_R = 34;
+export const MAX_R = 26;
 
 export function settle(pile, i, max) {
   for (let o = -2; o <= 2; o += 1) {
@@ -47,4 +47,11 @@ export function restingPlace(ball, others, floor) {
     if (fits && over && ball.y <= o.y && y < best.y) best = { y, x: o.x, on: o };
   }
   return best;
+}
+
+/** Slowly refills scooped columns, so there is always snow to roll again. */
+export function regrow(pile, amount, upTo) {
+  for (let i = 0; i < pile.length; i += 1) {
+    if (pile[i] < upTo) pile[i] = Math.min(upTo, pile[i] + amount);
+  }
 }
