@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useTheme } from '../context/ThemeContext.jsx';
-import { COL, MIN_R, grow, regrow, restingPlace, scoop, settle } from '../lib/snow.js';
+import { COL, MIN_R, grow, regrow, scoop, settle, stackBalls } from '../lib/snow.js';
 import { drawBalls } from '../lib/snowDraw.js';
 
 /*
@@ -125,19 +125,23 @@ export default function SnowEffect() {
       surfaces.forEach(({ pile, box }) => drawPile(pile, box.left, box.top + 1));
 
       if (stage) {
-        // Lowest first, so a ball sees the already-settled balls under it.
-        balls.sort((a, b) => b.y - a.y);
         const box = stage.getBoundingClientRect();
-        balls.forEach((ball, i) => {
-          if (ball === held) return;
-          const under = balls.slice(0, i).filter((o) => o !== held);
-          const rest = restingPlace(ball, under, 0);
-          ball.x = Math.min(box.width - ball.r, Math.max(ball.r, rest.x));
-          ball.vy = (ball.vy || 0) + 900 * dt;
-          ball.y = Math.min(rest.y, ball.y + ball.vy * dt);
-          if (ball.y === rest.y) ball.vy = 0;
-          ball.on = ball.y === rest.y ? rest.on : null;
+        const loose = balls.filter((ball) => ball !== held);
+        const places = stackBalls(loose, 0);
+        loose.forEach((ball) => {
+          const place = places.get(ball);
+          ball.x = Math.min(box.width - ball.r, Math.max(ball.r, place.x));
+          if (ball.y < place.y) {
+            ball.vy = (ball.vy || 0) + 900 * dt; // fall
+            ball.y = Math.min(place.y, ball.y + ball.vy * dt);
+          } else {
+            ball.vy = 0;
+            ball.y = Math.max(place.y, ball.y - 300 * dt); // lift onto a bigger ball
+          }
+          ball.on = ball.y === place.y ? place.on : null;
         });
+        // Draw from the bottom up, so each ball overlaps the one beneath it.
+        balls.sort((a, b) => b.y - a.y);
         ctx.save();
         ctx.translate(box.left, box.top);
         drawBalls(ctx, balls, '#f7faff', held);
