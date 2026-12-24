@@ -1,20 +1,17 @@
 import { useEffect, useRef } from 'react';
 import { useTheme } from '../context/ThemeContext.jsx';
-import { COL, MIN_R, grow, restingPlace, scoop, settle } from '../lib/snow.js';
+import { COL, MIN_R, grow, regrow, restingPlace, scoop, settle } from '../lib/snow.js';
 import { drawBalls } from '../lib/snowDraw.js';
 
 /*
  * Falling snow on a click-through canvas. Flakes settle on the top edge of any
- * element marked `data-snow`, and on the bottom of the screen. Drag across a pile
- * to roll a snowball; drop smaller balls on bigger ones to build a snowman.
+ * element marked `data-snow`. Drag across a pile to roll a snowball; drop smaller
+ * balls on bigger ones to build a snowman on the `data-snow="floor"` line. Ball
+ * positions are relative to that line, so the snowman scrolls with the page.
  */
 
 const MAX_DEPTH = 12;
-const GROUND_DEPTH = 28;
 const MAX_BALLS = 9;
-
-// On phones the tab bar covers the bottom 64px.
-const floorY = () => window.innerHeight - (window.innerWidth < 768 ? 64 : 0);
 
 export default function SnowEffect() {
   const ref = useRef(null);
@@ -26,7 +23,6 @@ export default function SnowEffect() {
     const canvas = ref.current;
     const ctx = canvas.getContext('2d');
     const piles = new Map(); // element -> Float32Array of depths
-    let ground = new Float32Array(0);
     let flakes = [];
     let surfaces = [];
     let width = 0;
@@ -36,6 +32,7 @@ export default function SnowEffect() {
     let scanned = 0;
     let balls = [];
     let held = null; // the ball being rolled or moved
+    let stage = null; // the line the balls stand on
 
     const newFlake = (y) => ({
       x: Math.random() * width,
@@ -46,17 +43,12 @@ export default function SnowEffect() {
     });
 
     const resize = () => {
-      // Phones resize when the address bar hides; only a width change resets the snow.
-      const sameWidth = width === window.innerWidth;
       const ratio = window.devicePixelRatio || 1;
       width = window.innerWidth;
       height = window.innerHeight;
       canvas.width = width * ratio;
       canvas.height = height * ratio;
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-      // Start with a thin layer so there is something to roll straight away.
-      if (sameWidth) return;
-      ground = new Float32Array(Math.ceil(width / COL)).fill(9);
       const count = width < 768 ? 45 : 130;
       flakes = Array.from({ length: count }, () => newFlake(Math.random() * height));
     };
@@ -65,9 +57,17 @@ export default function SnowEffect() {
       const found = new Set(document.querySelectorAll('[data-snow]'));
       found.forEach((el) => {
         const cols = Math.floor(el.offsetWidth / COL);
-        if (piles.get(el)?.length !== cols) piles.set(el, new Float32Array(cols));
+        // Start with a thin layer so there is something to roll straight away.
+        if (piles.get(el)?.length !== cols) {
+          piles.set(el, Float32Array.from({ length: cols }, () => 3.5 + Math.random() * 3));
+        }
       });
       piles.forEach((_, el) => !found.has(el) && piles.delete(el));
+      stage = document.querySelector('[data-snow="floor"]');
+      if (!stage) {
+        balls = [];
+        held = null;
+      }
     };
 
     const drawPile = (pile, left, base) => {
@@ -86,7 +86,9 @@ export default function SnowEffect() {
         scanned = now;
       }
       surfaces = [...piles].map(([el, pile]) => ({ pile, box: el.getBoundingClientRect() }));
-      const floor = floorY();
+
+      // Not while rolling, or one spot could be scooped forever.
+      if (!held) piles.forEach((pile) => regrow(pile, dt * 0.7, 5));
 
       ctx.clearRect(0, 0, width, height);
       ctx.fillStyle = color.current;
@@ -111,9 +113,7 @@ export default function SnowEffect() {
             return;
           }
         }
-        const g = Math.floor(f.x / COL);
-        if (f.y >= floor - ground[g]) {
-          settle(ground, g, GROUND_DEPTH);
+        if (f.y > height) {
           flakes[n] = newFlake(-5);
           return;
         }
@@ -123,30 +123,39 @@ export default function SnowEffect() {
       });
 
       surfaces.forEach(({ pile, box }) => drawPile(pile, box.left, box.top + 1));
-      drawPile(ground, 0, floor);
 
-      // Lowest first, so a ball sees the already-settled balls under it.
-      balls.sort((a, b) => b.y - a.y);
-      balls.forEach((ball, i) => {
-        if (ball === held) return;
-        const rest = restingPlace(ball, balls.slice(0, i).filter((o) => o !== held), floor);
-        ball.x = Math.min(width - ball.r, Math.max(ball.r, rest.x));
-        ball.vy = (ball.vy || 0) + 900 * dt;
-        ball.y = Math.min(rest.y, ball.y + ball.vy * dt);
-        if (ball.y === rest.y) ball.vy = 0;
-        ball.on = ball.y === rest.y ? rest.on : null;
-      });
-      drawBalls(ctx, balls, '#f7faff', held);
-      ctx.fillStyle = color.current;
+      if (stage) {
+        // Lowest first, so a ball sees the already-settled balls under it.
+        balls.sort((a, b) => b.y - a.y);
+        const box = stage.getBoundingClientRect();
+        balls.forEach((ball, i) => {
+          if (ball === held) return;
+          const under = balls.slice(0, i).filter((o) => o !== held);
+          const rest = restingPlace(ball, under, 0);
+          ball.x = Math.min(box.width - ball.r, Math.max(ball.r, rest.x));
+          ball.vy = (ball.vy || 0) + 900 * dt;
+          ball.y = Math.min(rest.y, ball.y + ball.vy * dt);
+          if (ball.y === rest.y) ball.vy = 0;
+          ball.on = ball.y === rest.y ? rest.on : null;
+        });
+        ctx.save();
+        ctx.translate(box.left, box.top);
+        drawBalls(ctx, balls, '#f7faff', held);
+        ctx.restore();
+      }
       frame = requestAnimationFrame(tick);
     };
 
-    const allPiles = () => [
-      ...surfaces.map(({ pile, box }) => ({ pile, left: box.left, base: box.top })),
-      { pile: ground, left: 0, base: floorY() },
-    ];
+    const allPiles = () =>
+      surfaces.map(({ pile, box }) => ({ pile, left: box.left, base: box.top }));
 
-    const ballAt = (x, y) =>
+    // Pointer position measured from the start of the floor line.
+    const local = (e) => {
+      const box = stage.getBoundingClientRect();
+      return { x: e.clientX - box.left, y: e.clientY - box.top };
+    };
+
+    const ballAt = ({ x, y }) =>
       [...balls].reverse().find((b) => Math.hypot(x - b.x, y - b.y) <= b.r + 6);
 
     // Is there enough snow under this point to pick up?
@@ -157,25 +166,24 @@ export default function SnowEffect() {
       });
 
     const down = (e) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || !stage) return;
       // The header and tab bar sit above the canvas; leave their taps alone.
       if (e.target.closest('header, nav, [role="dialog"]')) return;
-      held = ballAt(e.clientX, e.clientY) ?? null;
+      held = ballAt(local(e)) ?? null;
       if (!held && balls.length < MAX_BALLS && snowAt(e.clientX, e.clientY)) {
-        held = { x: e.clientX, y: e.clientY, r: MIN_R };
+        held = { ...local(e), r: MIN_R };
         balls.push(held);
       }
       if (held) e.preventDefault(); // no text selection while dragging
     };
 
     const move = (e) => {
-      if (!held) return;
-      held.x = e.clientX;
-      held.y = e.clientY;
+      if (!held || !stage) return;
+      Object.assign(held, local(e));
       held.vy = 0;
       held.moved = true;
       for (const { pile, left, base } of allPiles()) {
-        if (Math.abs(e.clientY - base) <= held.r + GROUND_DEPTH) {
+        if (Math.abs(e.clientY - base) <= held.r + MAX_DEPTH) {
           held.r = grow(held.r, scoop(pile, left, e.clientX, held.r * 0.6));
         }
       }
