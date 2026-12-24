@@ -5,6 +5,10 @@ import { NavLink, Outlet, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useTheme } from '../context/ThemeContext.jsx';
 import ThemeToggle from './ThemeToggle.jsx';
+import SnowEffect from './SnowEffect.jsx';
+import SnowToggle from './SnowToggle.jsx';
+import { isSnowSeason, useSnow } from '../hooks/useSnow.js';
+import { prefersReducedMotion } from '../hooks/useMediaQuery.js';
 import AccountMenu from './AccountMenu.jsx';
 import LocationBanner from './LocationBanner.jsx';
 import SaleAnnouncementBar from './sale/SaleAnnouncementBar.jsx';
@@ -48,6 +52,10 @@ export default function Layout() {
   const showCentralAssistant = !isExplore && !NO_CENTRAL_ASSISTANT.some((re) => re.test(pathname));
   const { applyRemoteTheme } = useTheme(); 
   const savedTheme = user?.preferences?.theme;
+  const snow = useSnow();
+  // No snow on checkout/admin, out of season, or for people who asked for less motion.
+  const snowAvailable =
+    isSnowSeason() && !prefersReducedMotion() && !/^\/(checkout|admin)/.test(pathname);
 
   useEffect(() => {
     if (savedTheme) applyRemoteTheme(savedTheme);
@@ -84,6 +92,7 @@ export default function Layout() {
           </nav>
 
           <div className="ml-auto flex items-center gap-2 md:ml-0">
+            {snowAvailable && <SnowToggle enabled={snow.enabled} onToggle={snow.toggle} />}
             <ThemeToggle />
             {isGuest ? (
               <Link to="/login" className="btn-primary">
@@ -103,6 +112,8 @@ export default function Layout() {
       <main className={isExplore ? "mx-auto w-full max-w-[1800px] flex-1 px-2 pt-3 sm:px-4" : "mx-auto w-full max-w-6xl flex-1 px-4 pt-4"}>
         <Outlet />
       </main>
+
+      {snowAvailable && snow.enabled && <SnowEffect />}
 
       {showCentralAssistant && <AssistantLauncher />}
 
