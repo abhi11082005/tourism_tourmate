@@ -9,10 +9,11 @@
 ## Apply
 
 From `server/`, with the intended database configured, run `npm run migrate`.
-The migration adds the package if its slug is absent and leaves any existing
-package untouched. The migration runner applies the file only once. If an
-administrator previously saved this slug, inspect that row rather than deleting
-or overwriting it. Open Admin → Tours to review the draft.
+The package migration adds the package if its slug is absent and leaves any existing
+package details untouched. The following map migration fills a missing start point
+and adds its eight linked pins only if the matching unpublished tour has no linked
+stops. It preserves existing start coordinates, existing stop sets and published tours.
+The migration runner applies each file only once. Open Admin → Tours to review the draft.
 
 Before publishing, confirm hotel/transport availability, price and add-ons,
 dates, pickup logistics, capacity, cancellation/refund terms, image loading and
@@ -20,6 +21,33 @@ visible image attribution. Open confirmed departure slots through the admin
 wizard; after publishing, run `npm run rag:index -- --tour <tour UUID>` with
 the configured embedding service if needed for tour-specific assistant retrieval.
 Neither bookings nor embeddings are created by the migration.
+
+## Map points
+
+The existing `tour_attractions` links drive the public TourDetail map and its
+numbered stop chips. These are eight distinct locations in first-visit order.
+The itinerary repeats the same pins on the return day; the existing map draws
+straight segments between unique pins, not live road navigation. Delhi and
+town-centre pins are approximate reference locations, not confirmed boarding,
+hotel or rest-stop addresses. Solang Valley access remains weather-dependent.
+
+| Order | Stop | Latitude | Longitude | Coordinate source |
+| --- | --- | --- | --- | --- |
+| 1 | Delhi | 28.6327 | 77.2196 | [Map reference](https://mapcarta.com/Delhi) |
+| 2 | Mandi | 31.709 | 76.9395 | [Map reference](https://mapcarta.com/Mandi) |
+| 3 | Kullu | 31.9579 | 77.1089 | [Map reference](https://mapcarta.com/Kullu) |
+| 4 | Manali | 32.2455 | 77.1873 | [Map reference](https://mapcarta.com/Manali) |
+| 5 | Hidimba Devi Temple | 32.24844 | 77.18084 | [Map reference](https://mapcarta.com/W1222801833) |
+| 6 | Old Manali | 32.25573 | 77.176099 | [Map reference](https://yandex.com/maps/114645/himachal-pradesh/geo/old_manali/3594820164/) |
+| 7 | Mall Road | 32.24441 | 77.18947 | [Map reference](https://mapcarta.com/W305817062) |
+| 8 | Solang Valley | 32.316 | 77.157 | [Map reference](https://en.wikipedia.org/wiki/Solang_Valley) |
+
+Existing nearby same-name attractions are reused, not edited. Unmatched pins
+are inserted into the shared attraction catalog using its existing MUST_VISIT
+category, so they may also appear in Explore, independent of tour publication.
+Transit points explicitly describe reference-only visits; visit durations are
+estimates and do not guarantee a halt. Newly created pins have no image until
+public image attribution has been confirmed.
 
 ## Gallery attribution
 
