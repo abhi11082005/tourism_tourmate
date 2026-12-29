@@ -1,5 +1,6 @@
 import { discoveryTools } from './discovery.js';
 import { ragTools } from './rag.js';
+import { itineraryDay } from '../itinerary.js';
 import { liveTools } from './live.js';
 import { managementTools } from './manage.js';
 import { bookingTools } from './booking.js';
@@ -57,6 +58,8 @@ export function selectTools({ intent, entities, question, context }) {
       return [{ name: 'tour_overview', args: { term: overviewTerm(question) } }];
 
     case 'rag': {
+      const day = itineraryDay(question);
+      if (day && !/\b(refund|cancel\w*|polic\w*)\b/i.test(question)) return [{ name: 'tour_itinerary_day', args: day }];
       // Structured policy information is always read from the catalogue, not
       // from old embeddings. Other descriptive questions use RAG.
       if (/\b(refund|cancel\w*|polic\w*|includ\w*|exclu\w*)\b/i.test(question) &&

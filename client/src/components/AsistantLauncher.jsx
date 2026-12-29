@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import AssistantPanel from './AssistantPanel.jsx';
-import { assistantPopupLayout } from '../lib/assistantLayout.js';
+import { assistantPopupLayout, observeAssistantViewport, readAssistantViewport } from '../lib/assistantLayout.js';
 
 /*
  * Floating round button. Click it and the "Ask the expert" chat opens as a
@@ -102,20 +102,28 @@ export default function AssistantLauncher({ tourId, tourTitle }) {
   }, [tourId]);
   const [dock, setDock] = useState(readDock);
   const [dragPos, setDragPos] = useState(null); // {x, y} while dragging, else null
-  const readViewport = () => ({ w: window.innerWidth, h: window.innerWidth < 768 ? Math.round(window.visualViewport?.height ?? window.innerHeight) : window.innerHeight });
-  const [vp, setVp] = useState(readViewport);
+  const [vp, setVp] = useState(() => readAssistantViewport(window));
 
   const rootRef = useRef(null);
   const dragRef = useRef(null);
   const lastPosRef = useRef(null);
   const justDraggedRef = useRef(false);
 
+  useEffect(() => observeAssistantViewport(window, setVp), []);
+
+  // Keep page scrolling independent of the conversation while a phone sheet
+  // is open. Blur a hidden input on close to dismiss the software keyboard.
+  const mobile = vp.w < 768;
   useEffect(() => {
-    const onResize = () => setVp(readViewport());
-    window.addEventListener('resize', onResize);
-    window.visualViewport?.addEventListener('resize', onResize);
-    return () => { window.removeEventListener('resize', onResize); window.visualViewport?.removeEventListener('resize', onResize); };
-  }, []);
+    if (!open || !mobile) return undefined;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      const active = document.activeElement;
+      if (rootRef.current?.contains(active) && active instanceof HTMLElement) active.blur();
+      document.body.style.overflow = previous;
+    };
+  }, [open, mobile]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -221,7 +229,7 @@ export default function AssistantLauncher({ tourId, tourTitle }) {
         role="dialog"
         aria-label={label}
         aria-hidden={!open}
-        className={`absolute transition duration-200 ${
+        className={`${mobile ? 'fixed transition-[opacity,transform,visibility]' : 'absolute transition'} duration-200 ${
           open ? 'scale-100 opacity-100' : 'pointer-events-none invisible scale-95 opacity-0'
         }`}
         style={popupLayout}

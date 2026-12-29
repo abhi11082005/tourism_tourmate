@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { observeAssistantViewport, readAssistantViewport } from '../../lib/assistantLayout.js';
 
 /*
  * Generic modal bottom sheet (booking, assistant).
@@ -20,13 +21,23 @@ import { X } from 'lucide-react';
 const FOCUSABLE =
   'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
-export default function BottomSheet({ open, onClose, title, children }) {
+export default function BottomSheet({ open, onClose, title, children, fitVisualViewport = false }) {
   const [everOpened, setEverOpened] = useState(open);
   const [shown, setShown] = useState(false);
   const panelRef = useRef(null);
   const closeRef = useRef(null);
   const returnFocus = useRef(null);
   const titleId = useId();
+  const [viewport, setViewport] = useState(() => readAssistantViewport(window));
+  useEffect(() => {
+    if (!fitVisualViewport || !open) return undefined;
+    return observeAssistantViewport(window, setViewport);
+  }, [fitVisualViewport, open]);
+  const visualStyle = fitVisualViewport && viewport.w < 768 ? {
+    left: viewport.offsetLeft ?? 0, top: viewport.offsetTop ?? 0, right: 'auto', bottom: 'auto',
+    width: viewport.visualWidth ?? viewport.w, height: viewport.h,
+    '--assistant-viewport-height': `${viewport.h}px`,
+  } : undefined;
 
   useEffect(() => {
     if (open) setEverOpened(true);
@@ -103,6 +114,7 @@ export default function BottomSheet({ open, onClose, title, children }) {
         shown ? 'visible' : 'invisible pointer-events-none'
       }`}
       aria-hidden={!open}
+      style={visualStyle}
     >
       <div
         className={`absolute inset-0 bg-ink-950/50 backdrop-blur-[2px] transition-opacity duration-300 ${
@@ -117,6 +129,7 @@ export default function BottomSheet({ open, onClose, title, children }) {
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        style={visualStyle ? { maxHeight: '100%' } : undefined}
         className={`absolute inset-x-0 bottom-0 mx-auto flex max-h-[92dvh] w-full flex-col overflow-hidden
                     rounded-t-3xl border-t border-sand-200 bg-white shadow-2xl transition-transform
                     duration-300 ease-out dark:border-ink-600 dark:bg-ink-900 md:max-w-lg ${

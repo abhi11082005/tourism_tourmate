@@ -76,6 +76,27 @@ export function ragTools(deps) {
       },
     },
     {
+      name: 'tour_itinerary_day',
+      group: 'rag',
+      async run(ctx, { day }) {
+        if (!Number.isSafeInteger(day)) return { data: { ambiguousDay: true, passages: [] } };
+        if (!ctx.tourId) return { data: { needsTour: true } };
+        const row = await deps.db.queryOne(
+          `SELECT title, slug, itinerary FROM tours WHERE id = $1 AND is_published`,
+          [ctx.tourId]
+        );
+        if (!row) return { data: { needsTour: true } };
+        const matches = Array.isArray(row.itinerary) ? row.itinerary.filter((d, i) => d && Number(d.day ?? i + 1) === day) : [];
+        const item = matches.length === 1 && day > 0 ? matches[0] : null;
+        const text = item ? [
+          clean(item.title), clean(item.summary), clean(item.description),
+          ...strings(item.activities), ...strings(item.stops),
+        ].filter(Boolean).map((part, i, parts) => i === parts.length - 1 || /[.!?]$/.test(part) ? part : part + '.').join(' ') : '';
+        const valid = clean(row.title) && /^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(row.slug ?? '') && text && text.length <= MAX_EXCERPT_LENGTH;
+        return { data: { requestedDay: day, passages: valid ? [{ tour: row.title, slug: row.slug, label: 'Day ' + day, text }] : [] } };
+      },
+    },
+    {
       name: 'tour_policies',
       group: 'rag',
       async run(ctx) {
