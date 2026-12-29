@@ -39,8 +39,8 @@ export async function activeCampaigns() {
             starts_at, ends_at, is_active
        FROM campaigns
       WHERE is_active = TRUE
-        AND (starts_at IS NULL OR starts_at <= NOW())
-        AND (ends_at   IS NULL OR ends_at   >= NOW())
+        AND starts_at <= NOW()
+        AND (ends_at IS NULL OR ends_at > NOW())
       ORDER BY discount_percent DESC`
   );
   return rows.map(normaliseCampaign);

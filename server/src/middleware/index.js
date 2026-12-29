@@ -47,7 +47,15 @@ export function errorHandler(err, req, res, _next) {
   let status = 500;
   let body = { error: { code: 'INTERNAL_ERROR', message: 'Something went wrong' } };
 
-  if (err instanceof HttpError) {
+  // Express/body-parser attaches the raw request body to syntax/size errors.
+  // Never echo or log it: chat payloads may carry guest keys or private details.
+  const bodyParserError = err?.type === 'entity.parse.failed' || err?.type === 'entity.too.large';
+  if (bodyParserError) {
+    status = err.type === 'entity.too.large' ? 413 : 400;
+    body = { error: { code: status === 413 ? 'PAYLOAD_TOO_LARGE' : 'INVALID_JSON',
+      message: status === 413 ? 'Request body too large' : 'Malformed JSON request' } };
+    res.set('Cache-Control', 'private, no-store');
+  } else if (err instanceof HttpError) {
     status = err.status;
     body = { error: { code: err.code, message: err.message, details: err.details } };
   } else if (err instanceof ZodError) {
@@ -61,7 +69,7 @@ export function errorHandler(err, req, res, _next) {
 
   const log = status >= 500 ? logger.error.bind(logger) : logger.warn.bind(logger);
   // Path only: the query string can hold a visitor's coordinates.
-  log({ err, status, path: req.originalUrl.split('?')[0], userId: req.user?.id }, 'request failed');
+  log({ err: bodyParserError ? { type: err.type } : err, status, path: req.originalUrl.split('?')[0], userId: req.user?.id }, 'request failed');
 
   if (!isProd && status >= 500) body.error.stack = err?.stack;
   res.status(status).json(body);

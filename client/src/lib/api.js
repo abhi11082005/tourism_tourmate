@@ -10,7 +10,9 @@
  *   user swipes to another tour, which matters on a phone connection.
  */
 
-const BASE = import.meta.env.VITE_API_BASE_URL ?? '/api';
+import { readAssistantStream, withAssistantResponse } from './assistantStream.js';
+
+const BASE = import.meta.env?.VITE_API_BASE_URL ?? '/api';
 const TOKEN_KEY = 'tourmate.token';
 
 export class ApiError extends Error {
@@ -24,6 +26,7 @@ export class ApiError extends Error {
 }
 
 let token = null;
+let conversationRevision = 0;
 try {
   token = localStorage.getItem(TOKEN_KEY);
 } catch {
@@ -35,7 +38,9 @@ export const auth = {
     return token;
   },
   set(next) {
+    const changed = assistantPrincipal(token) !== assistantPrincipal(next);
     token = next;
+    if (changed) resetAssistantConversation();
     try {
       next ? localStorage.setItem(TOKEN_KEY, next) : localStorage.removeItem(TOKEN_KEY);
     } catch {
@@ -284,54 +289,18 @@ export const api = {
  * @param {{onSources?: Function, onToken: Function, signal?: AbortSignal}} handlers
  */
 export async function askExpert({ tourId, question }, { onSources, onToken, signal } = {}) {
-  const res = await fetch(`${BASE}/assistant/ask`, {
-    method: 'POST',
-    signal,
-    headers: {
-      'content-type': 'application/json',
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
-    },
+  const requestToken = token;
+  return withAssistantResponse(requestSignal => fetch(`${BASE}/assistant/ask`, {
+    method: 'POST', signal: requestSignal,
+    headers: { 'content-type': 'application/json', ...(requestToken ? { authorization: `Bearer ${requestToken}` } : {}) },
     body: JSON.stringify({ tourId, question }),
+  }), { signal }, async (res, requestSignal) => {
+    await assertAssistantResponse(res);
+    await readAssistantStream(res.body, { signal: requestSignal, onEvent(event, parsed) {
+      if (event === 'sources' && Array.isArray(parsed)) onSources?.(parsed);
+      else if (event === 'token' && typeof parsed?.token === 'string') onToken?.(parsed.token);
+    } });
   });
-
-  if (!res.ok || !res.body) {
-    const payload = await res.json().catch(() => null);
-    throw new ApiError(
-      res.status,
-      payload?.error?.code ?? 'ASSISTANT_UNAVAILABLE',
-      payload?.error?.message ?? 'The assistant is unavailable right now'
-    );
-  }
-
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-
-    // SSE frames are separated by a blank line.
-    const frames = buffer.split('\n\n');
-    buffer = frames.pop() ?? '';
-
-    for (const frame of frames) {
-      const event = frame.match(/^event:\s*(.+)$/m)?.[1]?.trim();
-      const data = frame.match(/^data:\s*(.+)$/m)?.[1];
-      if (!data) continue;
-      let parsed;
-      try {
-        parsed = JSON.parse(data);
-      } catch {
-        continue;
-      }
-      if (event === 'sources') onSources?.(parsed);
-      else if (event === 'token') onToken(parsed.token);
-      else if (event === 'error') throw new ApiError(502, 'ASSISTANT_STREAM', parsed.message);
-      else if (event === 'done') return;
-    }
-  }
 }
 
 /* ----------------------------------------------------------------------------
@@ -344,27 +313,63 @@ export async function askExpert({ tourId, question }, { onSources, onToken, sign
  * -------------------------------------------------------------------------- */
 
 const CONVERSATION_KEY = 'tourmate.assistant.conversation';
-
+let volatileConversation = null;
+let storageUnavailable = false;
+const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+function validConversation(saved) {
+  return saved && typeof saved.conversationId === 'string' && uuidPattern.test(saved.conversationId)
+    && (saved.guestKey == null || (typeof saved.guestKey === 'string' && /^[A-Za-z0-9_-]{16,64}$/.test(saved.guestKey)));
+}
+function assistantPrincipal(value) {
+  if (!value) return 'guest';
+  // Only a local cache key, never an authentication decision. Server still
+  // verifies JWT ownership. Retain the chat on token rotation for the same user.
+  try {
+    const payload = JSON.parse(atob(value.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+    if (typeof payload.sub === 'string') return 'user:' + payload.sub;
+  } catch { /* opaque/unreadable tokens: clear on token change */ }
+  return value;
+}
 function readConversation() {
+  if (storageUnavailable) return volatileConversation;
   try {
     const saved = JSON.parse(localStorage.getItem(CONVERSATION_KEY));
-    if (saved && typeof saved.conversationId === 'string') return saved;
+    return validConversation(saved) ? saved : null;
   } catch {
-    /* no stored conversation, or storage unavailable */
+    return volatileConversation;
   }
-  return null;
 }
-
 function writeConversation(value) {
+  volatileConversation = value;
   try {
     if (value) localStorage.setItem(CONVERSATION_KEY, JSON.stringify(value));
     else localStorage.removeItem(CONVERSATION_KEY);
+    storageUnavailable = false;
   } catch {
-    /* the chat still works; it just will not survive a reload */
+    storageUnavailable = true;
   }
 }
+const assistantSessionListeners = new Set();
+export const assistantSession = {
+  subscribe(fn) { assistantSessionListeners.add(fn); return () => assistantSessionListeners.delete(fn); },
+  snapshot() { return conversationRevision; },
+};
+export const resetAssistantConversation = () => {
+  conversationRevision++;
+  writeConversation(null);
+  assistantSessionListeners.forEach(fn => fn());
+};
 
-export const resetAssistantConversation = () => writeConversation(null);
+async function assertAssistantResponse(res) {
+  if (!res.ok || !res.body) {
+    const payload = await res.json().catch(() => null);
+    throw new ApiError(res.status, payload?.error?.code ?? 'ASSISTANT_UNAVAILABLE',
+      payload?.error?.message ?? (res.status === 429 ? 'Too many questions. Please wait a moment and try again.' : 'The assistant is unavailable right now'));
+  }
+  if (!/^text\/event-stream(?:;|$)/i.test(res.headers.get('content-type') ?? '')) {
+    throw new ApiError(502, 'ASSISTANT_PROTOCOL', 'The assistant returned an invalid response. Please try again.');
+  }
+}
 
 /**
  * @param {{ message: string, tourId?: string, location?: {lat: number, lng: number} }} payload
@@ -373,93 +378,50 @@ export const resetAssistantConversation = () => writeConversation(null);
 export async function chatAssistant({ message, tourId, location }, handlers = {}) {
   const { onIntent, onTool, onSources, onUi, onToken, signal } = handlers;
 
+  const requestToken = token;
+  const revision = conversationRevision;
   async function attempt(conversation) {
-    const res = await fetch(`${BASE}/assistant/chat`, {
-      method: 'POST',
-      signal,
-      headers: {
-        'content-type': 'application/json',
-        ...(token ? { authorization: `Bearer ${token}` } : {}),
-      },
+    return withAssistantResponse(requestSignal => fetch(`${BASE}/assistant/chat`, {
+      method: 'POST', signal: requestSignal,
+      headers: { 'content-type': 'application/json', ...(requestToken ? { authorization: `Bearer ${requestToken}` } : {}) },
       body: JSON.stringify({
-        message,
-        ...(tourId ? { tourId } : {}),
-        ...(location ? { location } : {}),
-        ...(conversation
-          ? { conversationId: conversation.conversationId, guestKey: conversation.guestKey }
-          : {}),
+        message, ...(tourId ? { tourId } : {}), ...(location ? { location } : {}),
+        ...(conversation ? { conversationId: conversation.conversationId, guestKey: conversation.guestKey } : {}),
       }),
-    });
-
-    if (!res.ok || !res.body) {
-      const payload = await res.json().catch(() => null);
-      throw new ApiError(
-        res.status,
-        payload?.error?.code ?? 'ASSISTANT_UNAVAILABLE',
-        payload?.error?.message ?? 'The assistant is unavailable right now'
-      );
-    }
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) return;
-      buffer += decoder.decode(value, { stream: true });
-
-      const frames = buffer.split('\n\n');
-      buffer = frames.pop() ?? '';
-
-      for (const frame of frames) {
-        const event = frame.match(/^event:\s*(.+)$/m)?.[1]?.trim();
-        const data = frame.match(/^data:\s*(.+)$/m)?.[1];
-        if (!data) continue;
-        let parsed;
-        try {
-          parsed = JSON.parse(data);
-        } catch {
-          continue;
-        }
-
+    }), { signal }, async (res, requestSignal) => {
+      await assertAssistantResponse(res);
+      await readAssistantStream(res.body, { signal: requestSignal, onEvent(event, parsed) {
+        // A response from a prior account must not repopulate this account's chat.
+        if (revision !== conversationRevision) return;
         if (event === 'meta') {
-          // Keep the guest key the server issued; reuse the stored one afterwards.
-          writeConversation({
-            conversationId: parsed.conversationId,
-            ...(parsed.guestKey ?? conversation?.guestKey
-              ? { guestKey: parsed.guestKey ?? conversation.guestKey }
-              : {}),
-          });
+          const next = { conversationId: parsed?.conversationId,
+            ...(parsed?.guestKey ?? conversation?.guestKey ? { guestKey: parsed?.guestKey ?? conversation?.guestKey } : {}) };
+          if (!validConversation(next)) throw new ApiError(502, 'ASSISTANT_PROTOCOL', 'Invalid conversation response. Please try again.');
+          writeConversation(next);
         } else if (event === 'intent') onIntent?.(parsed);
         else if (event === 'tool') onTool?.(parsed);
-        else if (event === 'sources') onSources?.(parsed);
-        else if (event === 'ui') onUi?.(parsed);
-        else if (event === 'token') onToken?.(parsed.token);
-        else if (event === 'error') throw new ApiError(502, 'ASSISTANT_STREAM', parsed.message);
-        else if (event === 'done') return;
-      }
-    }
+        else if (event === 'sources' && Array.isArray(parsed)) onSources?.(parsed);
+        else if (event === 'ui' && Array.isArray(parsed) && parsed.every(b => b && typeof b === 'object' && typeof b.type === 'string')) onUi?.(parsed);
+        else if (event === 'token' && typeof parsed?.token === 'string') onToken?.(parsed.token);
+      } });
+    });
   }
 
   const stored = readConversation();
   try {
     await attempt(stored);
   } catch (err) {
-    if (
-      stored &&
-      err instanceof ApiError &&
-      err.status === 404 &&
-      err.message === 'Conversation not found'
-    ) {
-      writeConversation(null);
+    // Only retry a pre-stream ownership failure. Never automatically repeat
+    // a turn that might already have been committed by the server.
+    if (stored && revision === conversationRevision && !signal?.aborted
+      && err instanceof ApiError && err.status === 404 && err.message === 'Conversation not found') {
+      if (readConversation()?.conversationId === stored.conversationId) writeConversation(null);
       await attempt(null);
       return;
     }
     throw err;
   }
 }
-
 
 /**
  * Past messages of the stored conversation, so the chat keeps its text when the
@@ -469,23 +431,25 @@ export async function chatAssistant({ message, tourId, location }, handlers = {}
 export async function loadAssistantHistory({ signal } = {}) {
   const stored = readConversation();
   if (!stored) return [];
+  const revision = conversationRevision;
+  const requestToken = token;
   try {
     const res = await fetch(`${BASE}/assistant/conversations/${stored.conversationId}/history`, {
       method: 'POST',
       signal,
-      headers: {
-        'content-type': 'application/json',
-        ...(token ? { authorization: `Bearer ${token}` } : {}),
-      },
+      headers: { 'content-type': 'application/json', ...(requestToken ? { authorization: `Bearer ${requestToken}` } : {}) },
       body: JSON.stringify({ guestKey: stored.guestKey }),
     });
+    if (revision !== conversationRevision || signal?.aborted || readConversation()?.conversationId !== stored.conversationId) return [];
     if (res.status === 404 || res.status === 422) {
       writeConversation(null);
       return [];
     }
     if (!res.ok) return [];
     const body = await res.json();
-    return Array.isArray(body.messages) ? body.messages : [];
+    if (revision !== conversationRevision || signal?.aborted || readConversation()?.conversationId !== stored.conversationId) return [];
+    return Array.isArray(body.messages) ? body.messages.filter(m =>
+      (m?.role === 'user' || m?.role === 'assistant') && typeof m.text === 'string') : [];
   } catch {
     return [];
   }

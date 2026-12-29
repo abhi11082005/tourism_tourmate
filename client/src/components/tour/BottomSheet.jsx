@@ -114,6 +114,7 @@ export default function BottomSheet({ open, onClose, title, children, fitVisualV
         shown ? 'visible' : 'invisible pointer-events-none'
       }`}
       aria-hidden={!open}
+      {...(!open ? { inert: '' } : {})}
       style={visualStyle}
     >
       <div

@@ -1,5 +1,5 @@
 import { ThinkingDots } from './Spinner.jsx';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { Mic, Square } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { assistantSources } from '../lib/assistantSources.js';
@@ -9,7 +9,7 @@ import {
   getVoiceLanguage,
   MAX_ASSISTANT_DRAFT,
 } from '../lib/assistantVoice.js';
-import { chatAssistant, loadAssistantHistory } from '../lib/api.js';
+import { assistantSession, chatAssistant, loadAssistantHistory } from '../lib/api.js';
 import { useGeolocation } from '../hooks/useGeolocation.js';
 import AssistantBlocks from './assistant/AssistantBlocks.jsx';
 import AssistantMessage from './assistant/AssistantMessage.js';
@@ -46,11 +46,20 @@ const CENTRAL_SUGGESTIONS = [
   'Find a heritage tour',
 ];
 
-export default function AssistantPanel({ tourId, requestedPrompt, active = true }) {
+export default function AssistantPanel(props) {
+  const session = useSyncExternalStore(assistantSession.subscribe, assistantSession.snapshot);
+  // Each account gets its own mounted UI, including private status cards,
+  // drafts and location. Keep the external prompt guard across account changes.
+  const consumedPrompt = useRef(null);
+  return <AssistantConversation key={session} {...props} consumedPrompt={consumedPrompt} />;
+}
+
+function AssistantConversation({ tourId, requestedPrompt, active = true, consumedPrompt }) {
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState('');
   const [streaming, setStreaming] = useState(false);
-  const [error, setError] = useState(null);
+  const [historyReady, setHistoryReady] = useState(false);
+  const [compact, setCompact] = useState(false);
   const [shared, setShared] = useState(null); // { lat, lng } once the traveller opts in
   const [voicePhase, setVoicePhase] = useState('idle');
   const [voiceError, setVoiceError] = useState('');
@@ -63,6 +72,8 @@ export default function AssistantPanel({ tourId, requestedPrompt, active = true 
   const bufferRef = useRef('');
   const frameRef = useRef(0);
   const scrollRef = useRef(null);
+  const panelRef = useRef(null);
+  const followLatest = useRef(true);
 
   // `request` only fires from the button below; `auto` stays false on purpose.
   const geo = useGeolocation();
@@ -70,7 +81,20 @@ export default function AssistantPanel({ tourId, requestedPrompt, active = true 
 
   const suggestions = tourId ? TOUR_SUGGESTIONS : CENTRAL_SUGGESTIONS;
 
-  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => () => {
+    const pending = abortRef.current;
+    abortRef.current = null;
+    pending?.abort();
+    cancelAnimationFrame(frameRef.current);
+    frameRef.current = 0;
+    bufferRef.current = '';
+  }, []);
+  useEffect(() => {
+    if (!panelRef.current || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(entries => setCompact(entries[0].contentRect.height < 245));
+    observer.observe(panelRef.current);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const voice = createAssistantVoice({
@@ -104,25 +128,29 @@ export default function AssistantPanel({ tourId, requestedPrompt, active = true 
     else voice.start(draft, getVoiceLanguage());
   };
 
-  // Carry the words of an existing conversation across page changes and reloads.
+  // Only load history when the panel is opened. Allow typing during restore,
+  // but don't race a new turn against history or hide earlier messages.
   useEffect(() => {
+    if (!active || historyReady) return undefined;
     const controller = new AbortController();
+    const timer = setTimeout(() => { controller.abort(); setHistoryReady(true); }, 8000);
     loadAssistantHistory({ signal: controller.signal }).then((past) => {
-      if (!controller.signal.aborted && past.length) {
-        setMessages((prev) => (prev.length ? prev : past.map((m) => ({ role: m.role, text: m.text, sources: assistantSources(m.sources) }))));
-      }
+      if (controller.signal.aborted) return;
+      clearTimeout(timer);
+      setMessages((prev) => prev.length ? prev : past.map((m) => ({ role: m.role, text: m.text, sources: assistantSources(m.sources) })));
+      setHistoryReady(true);
     });
-    return () => controller.abort();
-  }, []);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [active, historyReady]);
 
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
-  }, [messages]);
+    if (followLatest.current) scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
+  }, [messages, active]);
 
   // A tall booking card otherwise lands at its pay button on small screens.
   // Once streaming finishes, show the date/seat choices first, without moving the page.
   useEffect(() => {
-    if (streaming || !messages.at(-1)?.blocks?.some((b) => b.type === 'quote')) return;
+    if (!followLatest.current || streaming || !messages.at(-1)?.blocks?.some((b) => b.type === 'quote')) return;
     const panel = scrollRef.current;
     const cards = panel?.querySelectorAll('[data-assistant-quote]');
     const card = cards?.[cards.length - 1];
@@ -154,7 +182,8 @@ export default function AssistantPanel({ tourId, requestedPrompt, active = true 
     (patch) =>
       setMessages((prev) => {
         const next = [...prev];
-        next[next.length - 1] = { ...next[next.length - 1], ...patch(next[next.length - 1]) };
+        const last = next[next.length - 1];
+        if (last?.role === 'assistant') next[next.length - 1] = { ...last, ...patch(last) };
         return next;
       }),
     []
@@ -163,17 +192,16 @@ export default function AssistantPanel({ tourId, requestedPrompt, active = true 
   const ask = useCallback(
     async (question) => {
       const trimmed = question.trim();
-      if (trimmed.length < 2 || streaming) return;
+      if (trimmed.length < 2 || !active || !historyReady || abortRef.current) return;
 
       // External prompts may arrive while a recording is active.
       // Cancel the old recognition so late events cannot overwrite the new draft.
       voiceRef.current?.cancel();
       setVoiceError('');
-      abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
 
-      setError(null);
+      followLatest.current = true;
       setDraft('');
       setStreaming(true);
       setMessages((prev) => [
@@ -182,37 +210,56 @@ export default function AssistantPanel({ tourId, requestedPrompt, active = true 
         { role: 'assistant', text: '', sources: [], blocks: [] },
       ]);
 
+      let received = false;
+      let problem = null;
+      const current = () => abortRef.current === controller && !controller.signal.aborted;
       try {
         await chatAssistant(
           { tourId, message: trimmed, ...(shared ? { location: shared } : {}) },
           {
             signal: controller.signal,
-            onSources: (sources) => patchLast(() => ({ sources: assistantSources(sources) })),
-            onUi: (blocks) => patchLast((m) => ({ blocks: [...(m.blocks ?? []), ...blocks] })),
+            onSources: (sources) => { if (current()) patchLast(() => ({ sources: assistantSources(sources) })); },
+            onUi: (blocks) => {
+              if (!current()) return;
+              received ||= blocks.length > 0;
+              patchLast((m) => ({ blocks: [...(m.blocks ?? []), ...blocks] }));
+            },
             onToken: (token) => {
+              if (!current()) return;
+              received ||= token.trim().length > 0;
               bufferRef.current += token;
               if (!frameRef.current) frameRef.current = requestAnimationFrame(flush);
             },
           }
         );
+        if (!received) problem = 'No response was received. Please try again.';
       } catch (err) {
-        if (err.name !== 'AbortError') setError(err.message);
+        problem = controller.signal.aborted || err.name === 'AbortError'
+          ? 'Response stopped.' : (err.name === 'TypeError' ? 'Network connection failed. Check your connection and try again.' : err.message || 'The assistant is unavailable. Please try again.');
       } finally {
-        cancelAnimationFrame(frameRef.current);
-        frameRef.current = 0;
-        flush();
-        setStreaming(false);
+        if (abortRef.current === controller) {
+          cancelAnimationFrame(frameRef.current);
+          frameRef.current = 0;
+          flush();
+          if (problem || controller.signal.aborted) {
+            // Never leave an actionable quote from an incomplete turn. Preserve
+            // partial text as interrupted and let the traveller edit/retry.
+            patchLast(() => ({ status: problem ?? 'Response stopped.', blocks: [], sources: [] }));
+            setDraft((currentDraft) => currentDraft || trimmed);
+          }
+          abortRef.current = null;
+          setStreaming(false);
+        }
       }
     },
-    [flush, patchLast, shared, streaming, tourId]
+    [active, historyReady, flush, patchLast, shared, tourId]
   );
 
-  const consumedPrompt = useRef(null);
   useEffect(() => {
-    if (!requestedPrompt || consumedPrompt.current === requestedPrompt || streaming) return;
+    if (!active || !historyReady || !requestedPrompt || consumedPrompt.current === requestedPrompt || streaming) return;
     consumedPrompt.current = requestedPrompt;
     ask(requestedPrompt.text);
-  }, [requestedPrompt, streaming, ask]);
+  }, [requestedPrompt, active, historyReady, streaming, ask, consumedPrompt]);
 
   const shareLocation = () => {
     askedForLocation.current = true;
@@ -223,6 +270,7 @@ export default function AssistantPanel({ tourId, requestedPrompt, active = true 
 
   return (
     <section
+      ref={panelRef}
       className="card flex h-full min-h-0 min-w-0 flex-col p-3 sm:p-4 text-ink-900 shadow-xl dark:text-sand-50"
       aria-label={tourId ? 'Ask the expert' : 'TourMate assistant'}
     >
@@ -233,13 +281,16 @@ export default function AssistantPanel({ tourId, requestedPrompt, active = true 
       <div
         ref={scrollRef}
         className="min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden overscroll-contain pr-1"
+        role="log"
+        aria-label="Chat messages"
         aria-live="polite"
-        aria-busy={streaming}
+        aria-busy={streaming || !historyReady}
+        onScroll={(e) => { const el = e.currentTarget; followLatest.current = el.scrollHeight - el.scrollTop - el.clientHeight < 64; }}
       >
-        {messages.length === 0 && (
+        {!historyReady ? <p role="status" className="faint text-xs">Loading conversation…</p> : messages.length === 0 && (
           <div className="flex flex-wrap gap-2">
             {suggestions.map((s) => (
-              <button key={s} type="button" className="chip min-h-11 text-left" disabled={voiceBusy} onClick={() => { if (!voiceRef.current?.isActive()) ask(s); }}>
+              <button key={s} type="button" className="chip min-h-11 text-left" disabled={voiceBusy || !historyReady || streaming} onClick={() => { if (!voiceRef.current?.isActive()) ask(s); }}>
                 {s}
               </button>
             ))}
@@ -252,7 +303,7 @@ export default function AssistantPanel({ tourId, requestedPrompt, active = true 
           const waiting = !m.text && streaming && i === messages.length - 1;
           return (
             <div key={i} className="min-w-0 space-y-2">
-              {(m.text || waiting) && (
+              {(m.text || waiting || m.status) && (
                 <article
                   className={`max-w-[90%] break-words rounded-2xl px-3 py-2 text-sm ${
                     isUser
@@ -264,8 +315,9 @@ export default function AssistantPanel({ tourId, requestedPrompt, active = true 
                     ? isUser
                       ? <span className="whitespace-pre-wrap">{m.text}</span>
                       : <AssistantMessage text={m.text} streaming={streaming && i === messages.length - 1} />
-                    : <ThinkingDots />}
-                  {!isUser && m.text && sources.length > 0 && (
+                    : waiting ? <ThinkingDots /> : null}
+                  {m.status && <p className="mt-1 text-xs text-red-700 dark:text-red-300" role="status">{m.status}</p>}
+                  {!isUser && m.text && sources.length > 0 && !(streaming && i === messages.length - 1) && (
                     <div className="mt-2 border-t border-sand-300/70 pt-2 text-xs dark:border-ink-600" aria-label="Sources">
                       <details>
                         <summary className="cursor-pointer font-medium">Sources ({sources.length})</summary>
@@ -282,15 +334,13 @@ export default function AssistantPanel({ tourId, requestedPrompt, active = true 
                 </article>
               )}
               {/* Cards (prices, dates, tours) sit under the text at full width, on the panel itself. */}
-              {m.blocks?.length > 0 && <AssistantBlocks blocks={m.blocks} />}
+              {m.blocks?.length > 0 && !(streaming && i === messages.length - 1) && <AssistantBlocks blocks={m.blocks} />}
             </div>
           );
         })}
       </div>
 
-      {error && <p className="notice-error mt-2 !p-2 !text-xs" role="alert">{error}</p>}
-
-      <div className="mt-2 flex shrink-0 flex-wrap items-center justify-between gap-2 text-xs">
+      {!compact && <div className="mt-2 flex shrink-0 flex-wrap items-center justify-between gap-2 text-xs">
         {shared ? (
           <span className="faint">Using your location</span>
         ) : (
@@ -307,7 +357,7 @@ export default function AssistantPanel({ tourId, requestedPrompt, active = true 
         {geo.state === 'denied' && !shared && (
           <span className="faint">Location blocked — name a city instead.</span>
         )}
-      </div>
+      </div>}
 
       <form
         className="mt-2 flex min-w-0 shrink-0 gap-2"
@@ -341,7 +391,7 @@ export default function AssistantPanel({ tourId, requestedPrompt, active = true 
             aria-pressed={voiceBusy}
             title={voiceBusy ? 'Stop recording' : 'Voice input (browser speech service)'}
             onClick={toggleVoice}
-            disabled={streaming || !active || voicePhase === 'stopping'}
+            disabled={streaming || !historyReady || !active || voicePhase === 'stopping'}
           >
             {voicePhase === 'listening' && (
               <span className="pointer-events-none absolute inset-1 rounded-lg border border-red-400 motion-safe:animate-pulse" aria-hidden />
@@ -354,7 +404,7 @@ export default function AssistantPanel({ tourId, requestedPrompt, active = true 
             Stop
           </button>
         ) : (
-          <button type="submit" className="btn-primary shrink-0 !px-3" disabled={voiceBusy || draft.trim().length < 2}>
+          <button type="submit" className="btn-primary shrink-0 !px-3" disabled={!historyReady || voiceBusy || draft.trim().length < 2}>
             Ask
           </button>
         )}

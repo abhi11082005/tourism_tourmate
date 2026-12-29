@@ -12,7 +12,7 @@ export function fallbackAnswer(state) {
   if (state.intent === 'followup') {
     const m = state.memory;
     if (m?.pendingAction) {
-      const need = { choose_tour: 'which tour you want', provide_date: 'a travel date', share_location: 'your location', provide_booking_id: 'the booking reference', provide_coupon: 'the coupon code', sign_in: 'you to sign in' }[m.pendingAction] ?? 'one more detail';
+      const need = { choose_tour: 'which tour you want', provide_date: 'a travel date', share_location: 'your location', provide_booking_id: 'the booking reference', provide_coupon: 'the coupon code', provide_seats: 'a valid number of seats (1–20)', sign_in: 'you to sign in' }[m.pendingAction] ?? 'one more detail';
       return `I am waiting for ${need}${m.selectedTourName ? ` to continue with ${m.selectedTourName}` : ''}.`;
     }
     if (m?.lastStatus === 'failed' || m?.lastStatus === 'unavailable') return 'The last lookup could not be verified. You can ask me to check again.';
@@ -26,6 +26,7 @@ export function fallbackAnswer(state) {
   for (const r of state.toolResults.filter((t) => t.ok)) {
     const d = r.data ?? {};
 
+    if (d.seatProblem) return "Please enter a whole number of seats from 1 to 20 before I calculate the price or availability.";
     if (d.dateProblem) return `${d.dateProblem.message} Please give me a valid upcoming date.`;
     if (d.needsDay) return `A weekend is two days. Which one: ${d.needsDay.join(' or ')}?`;
     if (d.couponProblem) return `That coupon cannot be used: ${d.couponProblem}`;
@@ -40,6 +41,9 @@ export function fallbackAnswer(state) {
     if (d.management === 'cancellation_preview') return `Booking ${d.reference}: ${d.bookingStatus}. ${d.estimatedRefund == null ? 'No refund estimate available.' : 'Estimated refund under the policy: ' + inr(d.estimatedRefund) + '.'} Nothing has been cancelled. Review My Trips.`;
     if (d.management === 'refund_status') return `Booking ${d.reference}: ${d.recordedRefundAmount == null ? 'No refund is recorded yet.' : 'Recorded refund: ' + inr(d.recordedRefundAmount) + '.'} Check Payments & refunds for details.`;
     if (d.management === 'reschedule_options') return d.dates?.length ? 'These dates currently have enough seats. Changes are not automatic; contact support to request a new date.' : 'No alternative dates with enough seats were found in that window. Contact support for assistance.';
+    if (d.tooManyComparisonTerms) return 'Please choose up to three different published tours to compare at one time.';
+    if (d.needsComparisonTerms || d.sameTour) return 'Name at least two different published tours to compare.';
+    if (d.ambiguousTerms?.length) return 'Multiple tours matched ' + list(d.ambiguousTerms) + '. Please give the specific package names to compare.';
     if (d.comparison) return (d.missingTerms?.length ? 'No match for ' + list(d.missingTerms) + '. ' : '') + (d.tours?.length ? list(d.tours.map(t => t.title + ' (' + inr(t.basePrice) + ' base per seat)')) : 'No published tours matched.') + ' Base prices exclude optional extras.';
     if (d.noDeparture) return `There is no open departure on ${d.noDeparture}. Pick another date on the tour page.`;
     if (d.needsTour) return 'Which tour do you mean? Name it, or open its page and ask there.';
@@ -81,6 +85,7 @@ export function fallbackAnswer(state) {
       );
     }
     if (d.dates) {
+      if (d.seatCountAsked && d.partyFitsAny === false && d.dates.length) return `${d.tour ? d.tour + ': ' : ''}No open date in that window currently has ${d.seatCountAsked} seats together. Open dates: ${list(d.dates.slice(0, 5).map(x => `${x.date} (${x.seatsLeft} left)`))}. Availability may change; try a different date or smaller group.`;
       return d.dates.length
         ? `${d.tour ? d.tour + ': ' : ''}Open dates: ${list(d.dates.slice(0, 5).map((x) => `${x.date} (${x.seatsLeft} left)`))}. Availability may change before seats are held.`
         : 'There are no open dates in that window.';

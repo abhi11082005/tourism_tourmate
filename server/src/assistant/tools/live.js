@@ -11,14 +11,16 @@ export function liveTools(deps) {
     {
       name: 'seat_availability',
       group: 'live',
-      async run(ctx, { dateRange, seatCount, dateProblem } = {}) {
+      async run(ctx, { dateRange, seatCount, dateProblem, seatProblem } = {}) {
         if (!ctx.tourId) return { data: { needsTour: true } };
         // The traveller named a date that does not exist or has passed: say so, do not
         // quietly show other days as if they had asked for those.
         if (dateProblem) return { data: { dateProblem } };
+        if (seatProblem || (seatCount != null && (!Number.isInteger(seatCount) || seatCount < 1 || seatCount > 20))) return { data: { seatProblem: true } };
 
         const today = istDate(new Date());
         const from = dateRange?.from ?? today;
+        if (from < today) return { data: { dateProblem: { message: from + " has already passed." } } };
         const to = dateRange?.to ?? addDays(from, 30);
 
         const tour = await deps.db.queryOne('SELECT title, slug FROM tours WHERE id = $1 AND is_published', [ctx.tourId]);
@@ -26,7 +28,12 @@ export function liveTools(deps) {
         const calendar = await deps.booking.getCalendar({ tourId: ctx.tourId, from, to });
         const open = calendar.filter((d) => d.isOpen && d.date >= today);
 
-        const dates = open.slice(0, 10).map((d) => ({
+        // When the user supplied a party size, include matching departures
+        // before the display cap so later viable dates are not hidden by sold-out ones.
+        const visible = seatCount
+          ? [...open.filter(d => d.availableSeats >= seatCount), ...open.filter(d => d.availableSeats < seatCount)].slice(0, 10).sort((a,b) => a.date.localeCompare(b.date))
+          : open.slice(0, 10);
+        const dates = visible.map((d) => ({
           date: d.date,
           seatsLeft: d.availableSeats,
           soldOut: d.availableSeats < 1,
@@ -40,6 +47,7 @@ export function liveTools(deps) {
             from,
             to,
             seatCountAsked: seatCount ?? null,
+            partyFitsAny: seatCount ? open.some(d => d.availableSeats >= seatCount) : null,
             // A real answer, not an empty one: every open date in the window is full.
             allSoldOut: open.length > 0 && open.every((d) => d.availableSeats < 1),
             dates,
@@ -76,10 +84,11 @@ export function liveTools(deps) {
        * standard price (read-only: nothing is redeemed). Real rules apply: expiry, usage limit,
        * minimum order. It cannot reveal codes the traveller did not type.
        */
-      async run(ctx, { couponCode, seatCount } = {}) {
+      async run(ctx, { couponCode, seatCount, seatProblem } = {}) {
         if (!couponCode) return { data: { needsCoupon: true } };
         if (!ctx.tourId) return { data: { needsTour: true } };
 
+        if (seatProblem || (seatCount != null && (!Number.isInteger(seatCount) || seatCount < 1 || seatCount > 20))) return { data: { seatProblem: true } };
         const seats = seatCount ?? 1;
         const q = await deps.booking.quote({ tourId: ctx.tourId, seatCount: seats });
         try {

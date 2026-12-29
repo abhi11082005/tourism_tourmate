@@ -3,7 +3,7 @@
 export function openSse(res) {
   res.writeHead(200, {
     'content-type': 'text/event-stream',
-    'cache-control': 'no-cache, no-transform',
+    'cache-control': 'private, no-store, no-transform',
     connection: 'keep-alive',
     'x-accel-buffering': 'no',
   });
@@ -13,4 +13,13 @@ export function openSse(res) {
 export function sendEvent(res, event, data) {
   if (res.writableEnded || res.destroyed) return;
   res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+}
+
+/** Track disconnects before any awaited DB/graph preparation, not only after
+ * SSE opens (which may be too late if a visitor closes the chat immediately). */
+export function responseAbortController(res) {
+  const controller = new AbortController();
+  if (res.destroyed && !res.writableEnded) controller.abort();
+  res.once('close', () => { if (!res.writableEnded) controller.abort(); });
+  return controller;
 }
