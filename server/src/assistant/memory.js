@@ -34,6 +34,7 @@ const PENDING = {
   location: 'share_location',
   bookingId: 'provide_booking_id',
   couponCode: 'provide_coupon',
+  seatCount: 'provide_seats',
   signIn: 'sign_in',
 };
 

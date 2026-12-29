@@ -29,6 +29,7 @@ export function classifyData(data = {}) {
   if (data.needsLocation) return { status: STATUS.NEEDS_INPUT, missing: 'location' };
   if (data.needsDay || data.dateProblem) return { status: STATUS.NEEDS_INPUT, missing: 'travelDate' };
   if (data.needsBookingId) return { status: STATUS.NEEDS_INPUT, missing: 'bookingId' };
+  if (data.seatProblem) return { status: STATUS.NEEDS_INPUT, missing: 'seatCount' };
   if (data.needsCoupon) return { status: STATUS.NEEDS_INPUT, missing: 'couponCode' };
   if (data.requiresAuth) return { status: STATUS.NEEDS_INPUT, missing: 'signIn' };
 

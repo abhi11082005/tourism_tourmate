@@ -5,7 +5,7 @@ import { selectTools, searchTerm, overviewTerm } from './tools/index.js';
 import { groundedAnswer } from './grounding.js';
 import { classifyData, classifyError, STATUS } from './result.js';
 import { readMemory, nextMemory } from './memory.js';
-import { itineraryDay, explicitItineraryTarget } from './itinerary.js';
+import { catalogueSection, catalogueTerm, hasNamedCatalogueTarget } from './catalogueQuestion.js';
 
 /*
  * The central assistant graph (one invocation = one user turn):
@@ -73,10 +73,14 @@ export function buildAssistantGraph({ tools, llm, resolveTour = null, log = {} }
     // Do not carry an older tour into a booking request which explicitly names
     // a different (unknown or ambiguous) tour. Let search offer matching choices.
     const explicitBookingTarget = intent === 'booking' && /\b(?:book|reserve)\b.*\b(?:tours?|trips?|packages?)\b/i.test(state.question) && Boolean(searchTerm(state.question));
-    const waitingForChoice = (['booking','live'].includes(intent) || (intent === 'rag' && itineraryDay(state.question))) && prevMemory.pendingAction === 'choose_tour';
+    const section = intent === 'rag' ? catalogueSection(state.question) : null;
+    const waitingForChoice = (['booking','live'].includes(intent) || section) && prevMemory.pendingAction === 'choose_tour';
     const explicitInfoTarget = intent === 'tour_info' && Boolean(overviewTerm(state.question));
-    const unresolvedItineraryTarget = intent === 'rag' && itineraryDay(state.question) && !pageTourId && explicitItineraryTarget(state.question);
-    const needsChoice = !named && (ambiguous || explicitBookingTarget || explicitInfoTarget || unresolvedItineraryTarget || waitingForChoice);
+    const unresolvedCatalogueTarget = section && hasNamedCatalogueTarget(state.question, section);
+    const catalogueLookupTerm = !named && !ambiguous && unresolvedCatalogueTarget ? catalogueTerm(state.question) : null;
+    const catalogueNeedsTour = intent === 'rag' && !section && !named &&
+      (ambiguous || hasNamedCatalogueTarget(state.question, 'generic') || prevMemory.pendingAction === 'choose_tour');
+    const needsChoice = !named && (ambiguous || explicitBookingTarget || explicitInfoTarget || unresolvedCatalogueTarget || catalogueNeedsTour || waitingForChoice);
     const tourId = needsChoice ? null :
       named?.tourId ?? pageTourId ?? state.context.focusTourId ?? prevMemory.selectedTourId ?? null;
     let tour = named;
@@ -84,7 +88,7 @@ export function buildAssistantGraph({ tools, llm, resolveTour = null, log = {} }
     emit('intent', { intent, source });
     if (tour) emit('focus', { tourId: tour.tourId, title: tour.title, slug: tour.slug });
 
-    return { intent, entities, tour, memory: prevMemory, context: { ...state.context, tourId } };
+    return { intent, entities, tour, memory: prevMemory, context: { ...state.context, tourId, catalogueLookupTerm, catalogueNeedsTour } };
   }
 
   async function runTools(state, config) {
@@ -132,7 +136,13 @@ export function buildAssistantGraph({ tools, llm, resolveTour = null, log = {} }
     const blocks = settled.flatMap((r) => r.ui ?? []);
     if (blocks.length) emit('ui', blocks);
 
+    // A unique public alias (e.g. Jaipur in the catalogue description) may
+    // resolve during a structured read-only lookup. Preserve that actual tour
+    // in the next turn, never a stale candidate or an invented model name.
+    const resolvedTour = !state.tour && settled.find(r => r.ok && ['tour_itinerary_day','tour_catalogue_section','tour_policies','tour_overview'].includes(r.name))?.data?.resolvedTour;
+    if (resolvedTour) emit('focus', resolvedTour);
     return {
+      ...(resolvedTour ? { tour: resolvedTour, context: { ...state.context, tourId: resolvedTour.tourId } } : {}),
       toolResults: settled.map(({ sources: _s, ui, ...rest }) => ({
         ...rest,
         shows: [...new Set((ui ?? []).map((b) => b.type))],

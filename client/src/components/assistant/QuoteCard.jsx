@@ -8,6 +8,7 @@ import Spinner from '../Spinner.jsx';
 import { useActiveCampaign } from '../../hooks/useActiveCampaign.js';
 import { computeDeal } from '../../lib/campaign.js';
 import { visibleQuoteDates } from '../../lib/assistantLayout.js';
+import { cleanQuoteSelection, quoteSignature, validateAssistantQuote, canHoldAssistantQuote, assistantQuoteOfferStatus, conflictAvailability } from '../../lib/assistantQuote.js';
 
 /*
  * Price choices inside the chat: date, seats and the tour's options.
@@ -33,14 +34,11 @@ import { visibleQuoteDates } from '../../lib/assistantLayout.js';
 
 const MAX_SEATS = 20;
 
-const cleanSelection = (selected) =>
-  Object.fromEntries(Object.entries(selected).filter(([, v]) => v !== false && v !== ''));
-
 export default function QuoteCard({ block }) {
   const { tourId, slug, tourTitle, options = {}, dates = [] } = block;
   const { isGuest, status } = useAuth();
   const qc = useQueryClient();
-  const { primary: campaign } = useActiveCampaign();
+  const { primary: activeCampaign, isPending: campaignsPending, isError: campaignsError } = useActiveCampaign();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -48,49 +46,103 @@ export default function QuoteCard({ block }) {
   const [seatCount, setSeatCount] = useState(block.seatCount);
   const [slotId, setSlotId] = useState(block.slotId ?? null);
   const [selected, setSelected] = useState({});
-  const [quote, setQuote] = useState({ total: block.totalAmount, lines: block.lines });
+  const [quote, setQuote] = useState(() => {
+    try { return validateAssistantQuote(block.totalAmount, block.lines, quoteSignature({ slotId: block.slotId, seatCount: block.seatCount, selected: {} })); }
+    catch { return null; }
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [quoteRevision, setQuoteRevision] = useState(0);
+  const epochRef = useRef(0);
+  const pendingRef = useRef(false);
   const touched = useRef(false);
   const [holding, setHolding] = useState(false);
   const [holdError, setHoldError] = useState(null);
-  const [soldOut, setSoldOut] = useState(() => new Set()); // slot ids the server said are gone
+  const [soldOut, setSoldOut] = useState(() => new Set()); // confirmed-zero capacity only
+  const [updatedSeats, setUpdatedSeats] = useState(() => new Map());
   const holdingRef = useRef(false); // synchronous guard: two fast taps must send one request
+  const [offerRefresh, setOfferRefresh] = useState('initial');
+  const [rejectedCampaignId, setRejectedCampaignId] = useState(null);
+  const offerRefreshRef = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  // If the server advertised an offer (or the page has a cached offer),
+  // verify it before enabling Hold. No known offer means independent lookup
+  // failure does not disable the base quote.
+  const { needsRefresh: needsOfferRefresh, unverified: offerUnverified, campaign } = assistantQuoteOfferStatus({
+    advertised: block.campaign ?? null, hasMetadata: block.campaign !== undefined, activeCampaign,
+    isPending: campaignsPending, isError: campaignsError, refreshState: offerRefresh, rejectedCampaignId,
+  });
+  const refreshOffer = () => {
+    if (offerRefreshRef.current) return;
+    offerRefreshRef.current = true;
+    setOfferRefresh('checking');
+    // Refetch is read-only, no hold or payment. Don't clear the gate until
+    // verification was attempted and the hook reports usable data.
+    qc.invalidateQueries({ queryKey: ['campaigns', 'active'] }).catch(() => {}).finally(() => {
+      offerRefreshRef.current = false;
+      if (mounted.current) setOfferRefresh('checked');
+    });
+  };
+  useEffect(() => { if (needsOfferRefresh) refreshOffer(); }, [needsOfferRefresh]);
 
   // Same rule the server uses (floor of the percentage), so this is what will be charged.
-  const deal = campaign ? computeDeal(quote.total, campaign.discountPercent) : null;
-  const payable = deal ? deal.discounted : quote.total;
+  const signature = quoteSignature({ slotId, seatCount, selected });
+  const priceVerified = !!quote && quote.signature === signature && !busy && !error;
+  const verified = priceVerified && !offerUnverified;
+  const deal = verified && campaign ? computeDeal(quote.total, campaign.discountPercent) : null;
+  const payable = deal ? deal.discounted : quote?.total;
 
-  const chosenDate = dates.find((d) => d.slotId === slotId);
+  const effectiveDates = dates.map(d => updatedSeats.has(d.slotId) ? { ...d, seatsLeft: updatedSeats.get(d.slotId) } : d);
+  const chosenDate = effectiveDates.find((d) => d.slotId === slotId);
   const seatCap = Math.min(MAX_SEATS, chosenDate?.seatsLeft ?? MAX_SEATS);
+  const eligibleToHold = canHoldAssistantQuote({ slotId, chosenDate, seatCount, soldOut, quote, signature, pending: busy || offerUnverified, error, holding });
 
   useEffect(() => {
     if (!touched.current) return undefined;
     const controller = new AbortController();
+    const epoch = epochRef.current;
+    let requestTimeout;
     const timer = setTimeout(async () => {
-      setBusy(true);
-      setError(null);
+      requestTimeout = setTimeout(() => {
+        if (epoch !== epochRef.current) return;
+        controller.abort();
+        pendingRef.current = false;
+        setBusy(false);
+        setError('Price request timed out. Please retry the quote.');
+      }, 15000);
       try {
-        const selectedOptions = cleanSelection(selected);
+        const selectedOptions = cleanQuoteSelection(selected);
         const res = await api.quote(
           { tourId, ...(slotId ? { slotId } : {}), seatCount, selectedOptions },
           controller.signal
         );
-        setQuote({ total: res.totalAmount, lines: res.breakdown.lines });
+        const next = validateAssistantQuote(res.totalAmount, res.breakdown?.lines, signature);
+        if (!controller.signal.aborted && epoch === epochRef.current) setQuote(next);
       } catch (err) {
-        if (err.name !== 'AbortError') setError(err.message ?? 'Could not update the price');
+        if (!controller.signal.aborted && epoch === epochRef.current) setError(err.message ?? 'Could not update the price');
       } finally {
-        if (!controller.signal.aborted) setBusy(false);
+        clearTimeout(requestTimeout);
+        if (!controller.signal.aborted && epoch === epochRef.current) { pendingRef.current = false; setBusy(false); }
       }
     }, 250);
     return () => {
       clearTimeout(timer);
+      clearTimeout(requestTimeout);
       controller.abort();
     };
-  }, [tourId, slotId, seatCount, selected]);
+  }, [tourId, slotId, seatCount, selected, quoteRevision, signature]);
 
-  const change = (fn) => {
+  const change = (fn = () => {}) => {
+    if (holdingRef.current) return;
+    // The quote becomes invalid during the debounce too (not only after
+    // the network request starts). A synchronous ref blocks immediate clicks.
     touched.current = true;
+    pendingRef.current = true;
+    epochRef.current++;
+    setBusy(true);
+    setError(null);
+    setQuoteRevision(n => n + 1);
     fn();
   };
 
@@ -98,11 +150,10 @@ export default function QuoteCard({ block }) {
     change(() => {
       setSlotId(d ? d.slotId : null);
       setHoldError(null);
-      if (d && seatCount > d.seatsLeft) setSeatCount(Math.max(d.seatsLeft, 1));
     });
 
   async function holdSeats() {
-    if (holdingRef.current || !slotId) return;
+    if (holdingRef.current || pendingRef.current || offerRefreshRef.current || !eligibleToHold) return;
     holdingRef.current = true;
     setHolding(true);
     setHoldError(null);
@@ -112,20 +163,31 @@ export default function QuoteCard({ block }) {
       const res = await api.checkout({
         slotId,
         seatCount,
-        selectedOptions: cleanSelection(selected),
+        selectedOptions: cleanQuoteSelection(selected),
         ...(deal && campaign?.id ? { campaignId: campaign.id } : {}),
       });
       navigate(`/checkout/${res.bookingId}`);
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
-        // Someone else took the seats first: say so and stop offering that date.
-        setSoldOut((prev) => new Set(prev).add(slotId));
-        setSlotId(null);
-        touched.current = true;
+        const remaining = conflictAvailability(err);
+        if (remaining !== null) {
+          setUpdatedSeats(prev => new Map(prev).set(slotId, remaining));
+          if (remaining === 0) {
+            setSoldOut(prev => new Set(prev).add(slotId));
+            holdingRef.current = false;
+            change(() => setSlotId(null));
+          }
+          // A remaining count >0 is not sold out; retain the traveller's
+          // choice and let them explicitly reduce their group.
+        } else {
+          holdingRef.current = false;
+          change(); // unknown conflict: revalidate quote, don't claim sold out
+        }
       }
       if (/campaign/i.test(err.message ?? '')) {
         // The offer ended while the chat was open: refresh it so the price shown is honest again.
-        qc.invalidateQueries({ queryKey: ['campaigns', 'active'] });
+        if (campaign?.id) setRejectedCampaignId(campaign.id);
+        refreshOffer();
         setHoldError('That offer has just ended, so the price has changed. Please check the total and try again.');
       } else {
         setHoldError(err.message ?? 'Could not hold those seats');
@@ -137,7 +199,7 @@ export default function QuoteCard({ block }) {
 
   const chipOn = 'border-ink-800 bg-ink-800 text-sand-50 dark:border-sand-300 dark:bg-sand-300 dark:text-ink-900';
   const row = 'flex min-h-11 min-w-0 items-center justify-between gap-2';
-  const shownDates = visibleQuoteDates(dates, slotId, expandedDates);
+  const shownDates = visibleQuoteDates(effectiveDates, slotId, expandedDates);
 
   return (
     <section
@@ -157,6 +219,7 @@ export default function QuoteCard({ block }) {
           <button
             type="button"
             aria-pressed={slotId === null}
+            disabled={holding}
             onClick={() => pickDate(null)}
             className={`min-h-11 rounded-xl border border-sand-300 px-2 py-1.5 text-xs font-medium dark:border-ink-600 ${slotId === null ? chipOn : ''}`}
           >
@@ -165,17 +228,18 @@ export default function QuoteCard({ block }) {
           {shownDates.map((d) => {
             const full = d.seatsLeft < 1 || soldOut.has(d.slotId);
             const active = slotId === d.slotId;
+            const tooFew = d.seatsLeft < seatCount;
             return (
               <button
                 key={d.slotId}
                 type="button"
                 aria-pressed={active}
-                disabled={full}
+                disabled={holding || full || tooFew}
                 onClick={() => pickDate(d)}
                 className={`min-h-11 min-w-0 rounded-xl border border-sand-300 px-2 py-1.5 text-left text-xs disabled:opacity-50 dark:border-ink-600 ${active ? chipOn : ''}`}
               >
                 <span className="block font-semibold">{shortDate(d.date)}</span>
-                <span className="block text-[11px] opacity-80">{full ? 'Sold out' : `${d.seatsLeft} seats left`}</span>
+                <span className="block text-[11px] opacity-80">{full ? 'Sold out' : tooFew ? `Only ${d.seatsLeft} left — reduce travellers` : `${d.seatsLeft} seats left`}</span>
               </button>
             );
           })}
@@ -197,7 +261,7 @@ export default function QuoteCard({ block }) {
               type="button"
               className="btn-ghost !min-h-11 !w-11 !px-0 text-lg"
               aria-label="Fewer seats"
-              disabled={seatCount <= 1}
+              disabled={holding || seatCount <= 1}
               onClick={() => change(() => setSeatCount((n) => Math.max(1, n - 1)))}
             >
               −
@@ -209,7 +273,7 @@ export default function QuoteCard({ block }) {
               type="button"
               className="btn-ghost !min-h-11 !w-11 !px-0 text-lg"
               aria-label="More seats"
-              disabled={seatCount >= seatCap}
+              disabled={holding || seatCount >= seatCap}
               onClick={() => change(() => setSeatCount((n) => Math.min(seatCap, n + 1)))}
             >
               +
@@ -229,6 +293,7 @@ export default function QuoteCard({ block }) {
                 </span>
                 <input
                   type="checkbox"
+                  disabled={holding}
                   className="h-6 w-6 shrink-0 accent-ink-800 dark:accent-sand-300"
                   checked={selected[key] === true}
                   onChange={(e) => change(() => setSelected((s) => ({ ...s, [key]: e.target.checked })))}
@@ -241,6 +306,7 @@ export default function QuoteCard({ block }) {
               <label key={key} className="grid min-w-0 gap-1.5">
                 <span className="muted text-xs font-medium">{spec.label ?? key}</span>
                 <select
+                  disabled={holding}
                   className="field min-h-11 min-w-0 w-full !py-2 text-base sm:text-sm"
                   value={selected[key] ?? spec.default ?? ''}
                   onChange={(e) => change(() => setSelected((s) => ({ ...s, [key]: e.target.value })))}
@@ -261,7 +327,7 @@ export default function QuoteCard({ block }) {
 
       <div className="space-y-2 p-3">
         <p className="text-xs font-semibold">3. Price summary</p>
-        <ul className="space-y-1.5 text-xs">
+        {verified && <ul className="space-y-1.5 text-xs">
           {quote.lines.map((l) => (
             <li key={l.key} className="flex min-w-0 items-start justify-between gap-2">
               <span className="muted min-w-0 break-words">{l.label}</span>
@@ -276,24 +342,31 @@ export default function QuoteCard({ block }) {
               <span className="shrink-0">−{inr(deal.saved)}</span>
             </li>
           )}
-        </ul>
+        </ul>}
         <div
           className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl bg-sand-100 px-3 py-3 dark:bg-ink-800"
           aria-live="polite"
           aria-busy={busy}
         >
           <span className="font-semibold">Estimated total</span>
-          <span className={`ml-auto flex min-w-0 flex-wrap items-baseline justify-end gap-x-2 gap-y-0.5 ${busy ? 'opacity-50' : ''}`}>
+          {verified ? <span className="ml-auto flex min-w-0 flex-wrap items-baseline justify-end gap-x-2 gap-y-0.5">
             {deal && <span className="faint text-xs tabular-nums line-through">{inr(quote.total)}</span>}
             <span className={`text-xl font-bold tabular-nums ${deal ? 'text-emerald-700 dark:text-emerald-300' : ''}`}>
               {inr(payable)}
             </span>
-          </span>
+          </span> : <span role="status" className="faint text-xs">{busy ? 'Updating price…' : offerUnverified ? 'Checking offer…' : 'Price unverified'}</span>}
         </div>
       </div>
 
       <div className="space-y-2 p-3">
-        {error && <p className="notice-error">{error}</p>}
+        {error && <p className="notice-error" role="alert">{error}</p>}
+        {!busy && !priceVerified && <button type="button" className="btn-ghost w-full" onClick={() => change()}>Retry price</button>}
+        {offerUnverified && !campaignsPending && offerRefresh !== 'checking' && !needsOfferRefresh && (
+          <button type="button" className="btn-ghost w-full" onClick={refreshOffer}>Retry offer verification</button>
+        )}
+        {slotId && (!chosenDate || chosenDate.seatsLeft < seatCount || soldOut.has(slotId)) && (
+          <p className="faint text-xs" role="status">Choose an available departure with enough seats for all travellers.</p>
+        )}
 
         {holding && (
           <p className="faint text-center text-xs" role="status">
@@ -312,7 +385,7 @@ export default function QuoteCard({ block }) {
             type="button"
             className="btn-primary min-h-12 w-full text-center leading-tight"
             onClick={holdSeats}
-            disabled={!slotId || holding || busy || status === 'restoring'}
+            disabled={!eligibleToHold || status === 'restoring'}
             aria-busy={holding}
           >
             {holding ? (

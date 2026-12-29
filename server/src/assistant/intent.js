@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { INTENTS } from './state.js';
 import { memoryEntities } from './memory.js';
-import { itineraryDay } from './itinerary.js';
+import { catalogueSection } from './catalogueQuestion.js';
 import { istDate, addDays, resolveDateRange, dateProblem, MONTH_SRC } from './dates.js';
 
 /*
@@ -23,7 +23,7 @@ const RECAP_RE =
   /^\s*(what\s*(has\s*|had\s*)?(happen(ed|s|ing)?|went wrong|is going on|now)|what\s+was\s+that|and\s+now|so+|any\s+update|status|why|huh|what\s*\?)[\s?!.]*$/i;
 
 // Broad tour-information questions must never inherit an earlier checkout.
-const INFO_RE = /\b(?:tell me (?:something )?about|(?:tour|trip|package) (?:details|information|overview)|(?:details|information|overview) (?:about|of|on)|(?:ke|ki|ka) (?:baa?re?y?) (?:mein|me|main)|kuch (?:batao|bataye|batana)|jaankari|jankari)\b|(?:के बारे में|के बारे मे|की जानकारी|कुछ बताओ|बताइए|विवरण)/iu;
+const INFO_RE = /\b(?:tell me (?:something )?about|(?:tour|trip|package) (?:details|information|overview)|(?:details|information|overview) (?:about|of|on)|overview|(?:ke|ki|ka) (?:baa?re?y?) (?:mein|me|main)|kuch (?:batao|bataye|batana)|jaankari|jankari)\b|(?:के बारे में|के बारे मे|की जानकारी|कुछ बताओ|बताइए|विवरण)/iu;
 const QUOTE_RE = /\b(?:book|reserve|booking|checkout|check out|pay|quote|final (?:price|cost|amount|total)|total (?:price|cost|amount)|how much (?:for|will)|price for|price please|cost please|kitna (?:kharcha|cost|price)|book karna)\b|(?:बुक करना|बुकिंग|भुगतान)/iu;
 // Context continuation is only appropriate for short consent or standalone slot/count
 // inputs, never a new question just because the rules did not recognize it.
@@ -31,7 +31,7 @@ const CONTINUATION_RE = /^\s*(?:(?:yes|yeah|yep|sure|haan|han|ha|ji haan|ok(?:ay
 
 const RULES = {
   booking: /\b(book|booking|reserve|quote|checkout|check out|total (cost|price|amount)|final (price|cost|amount|total)|how much (for|will)|price for|pay)\b/i,
-  live: /\b(seats?|availab\w*|sold out|full|offers?|discounts?|coupons?|deals?|sale|dates?|departures?|when (is|are|can))\b/i,
+  live: /\b(seats?|availab\w*|sold out|full(?!\s+(?:itinerary|overview|details|information|(?:tour|trip|package) details)\b)|offers?|discounts?|coupons?|deals?|sale|dates?|departures?|when (is|are|can))\b|(?:सीट|उपलब्ध|ऑफर|छूट|कूपन)/iu,
   discover: /\b(cheapest|cheap|budget|affordable|under|below|find|show me|recommend|suggest|packages?|tours? (in|to|for)|near ?me|nearby|around me|close to|places?)\b/i,
   rag: /\b(itinerary|includ\w*|exclu\w*|refund|cancel\w*|polic\w*|food|meals?|pick ?up|drop ?off|timings?|what to (carry|wear|bring)|worth|day \d|stops?|guide|difficulty|safe)\b/i,
   // A greeting or thanks and NOTHING else: "hi, any seats left?" must still reach a real intent.
@@ -60,16 +60,26 @@ function couponCodeIn(text) {
 export function extractEntities(question, now = new Date()) {
   const entities = {};
 
+  // Match an explicit signed/decimal/long quantity intact; never interpret
+  // "-2", "2.5" or "100 seats" as a valid suffix or silently assume one.
+  const numericQuestion = question.replace(/[०-९]/g, c => String(c.charCodeAt(0) - 0x966));
   const seats =
-    question.match(/\b(\d{1,2})\s*(?:people|persons?|pax|seats?|adults?|travell?ers?|tickets?|of us)\b/i) ??
-    question.match(new RegExp(`\\bfor\\s+(\\d{1,2})\\b(?!\\s*(?:days?|nights?|hours?|(?:st|nd|rd|th)\\b|${MONTH_SRC}\\b))`, 'i'));
+    numericQuestion.match(/(?:^|[^\p{L}\p{N}.+-])([+-]?\d+(?:\.\d+)?)\s*(?:people|persons?|pax|seats?|adults?|travell?ers?|tickets?|of us|log|लोग|सीटें?)(?![\p{L}\p{N}])/iu) ??
+    numericQuestion.match(new RegExp(`\\bfor\\s+([+-]?\\d+(?:\\.\\d+)?)(?![\\d.])(?!\\s*(?:days?|nights?|hours?|(?:st|nd|rd|th)\\b|${MONTH_SRC}\\b))(?=\\s|$|[?!,])`, 'i'));
   if (seats) {
     const n = Number(seats[1]);
-    if (n >= 1 && n <= 20) entities.seatCount = n;
+    if (Number.isInteger(n) && n >= 1 && n <= 20) entities.seatCount = n;
+    else { entities.seatProblem = true; entities.seatCount = undefined; }
   }
 
-  const cap = question.match(/\b(?:under|below|within|less than|upto|up to|max(?:imum)?)\s*(?:rs\.?|inr|₹)?\s*(\d[\d,]*)/i);
-  if (cap) entities.maxPrice = Number(cap[1].replace(/,/g, ''));
+  const cap = question.match(/\b(?:under|below|within|less than|upto|up to|max(?:imum)?|budget(?:\s+of)?)\s*(?:rs\.?|inr|₹)?\s*(\d[\d,]*(?:\.\d+)?)(?:\s*(k|thousand|lakhs?|lacs?)\b)?(?![\d,.]|\s*(?:days?|nights?|din|hours?)\b)/i);
+  if (cap) {
+    const scale = /^(?:k|thousand)$/i.test(cap[2] ?? '') ? 1000 : /^(?:lakh|lac)/i.test(cap[2] ?? '') ? 100000 : 1;
+    const value = Number(cap[1].replace(/,/g, '')) * scale;
+    if (Number.isFinite(value)) entities.maxPrice = value;
+  }
+  const durationCap = question.match(/\b(?:under|below|within|less than|upto|up to|max(?:imum)?)\s*(\d{1,3})\s*(?:days?|din)\b/i);
+  if (durationCap) entities.maxDays = Number(durationCap[1]);
 
   if (/\b(cheapest|lowest price|most affordable|budget)\b/i.test(question)) entities.cheapest = true;
 
@@ -117,11 +127,18 @@ export function heuristicClassify(question, { tourId = null } = {}) {
   if (RECAP_RE.test(question)) return { intent: 'followup', confidence: 0.95 };
 
   const personal = /\b(my|booking|reference|ticket|payment)\b/i.test(question) || /\bTM-[0-9a-f]{8}\b/i.test(question) || UUID_RE.test(question);
-  if (/\b(compare|versus|vs\.?)\b/i.test(question)) return { intent: 'compare', confidence: 0.95 };
+  if (/\b(compare|versus|vs\.?|difference between)\b/i.test(question)) return { intent: 'compare', confidence: 0.95 };
   if (/\b(reschedul\w*|change (my |the )?(travel |booking )?date|move (my |the )?booking)\b/i.test(question)) return { intent: 'reschedule', confidence: 0.95 };
   if (personal && /\brefund\b/i.test(question) && !/\bpolicy\b/i.test(question)) return { intent: 'refund_status', confidence: 0.95 };
   if (personal && /\bcancel\w*\b/i.test(question) && !/\bpolicy\b/i.test(question)) return { intent: 'cancellation', confidence: 0.95 };
-  if (itineraryDay(question) && !QUOTE_RE.test(question) && !RULES.live.test(question) && !/\b(refund|cancel\w*|polic\w*)\b/i.test(question)) return { intent: 'rag', confidence: 0.99 };
+  if (/\b(?:payment|booking|ticket|checkout)\s+status\b|\bstatus\s+of\s+(?:my\s+)?(?:payment|booking|ticket|checkout)\b|\btrack\s+(?:my\s+)?(?:payment|booking|ticket)\b/i.test(question)) return { intent: 'booking', confidence: 0.95 };
+  // Explicit booking identifier + status request; "track TM-..." isn't tour discovery.
+  if ((UUID_RE.test(question) || /\bTM-[0-9a-f]{8}\b/i.test(question)) && /\b(status|track|check|where|confirmed|pending)\b/i.test(question)) return { intent: 'booking', confidence: 0.95 };
+  // Structured descriptive questions are deterministic. "Full itinerary",
+  // "show itinerary" and "refund policy before departure" are not live inventory.
+  const section = catalogueSection(question);
+  if (section === 'day' || section === 'duration' || section === 'itinerary' || section === 'temples') return { intent: 'rag', confidence: 0.99 };
+  if (section === 'policy' && !/\b(?:seats?|availability|sold out|quote|checkout|pay|price|cost)\b/i.test(question)) return { intent: 'rag', confidence: 0.9 };
   const hits = ['booking', 'live', 'discover', 'rag'].filter((k) => RULES[k].test(question));
   if (INFO_RE.test(question) && !QUOTE_RE.test(question) && !RULES.live.test(question)) {
     return RULES.rag.test(question) ? { intent: 'rag', confidence: 0.9 } : { intent: 'tour_info', confidence: 0.95 };
@@ -167,6 +184,14 @@ export async function classifyIntent({ question, context, history = [], memory =
   const current = extractEntities(question, now);
   if ((current.bookingId || current.bookingRef) && ['cancellation','refund_status','reschedule'].includes(previous) && guess.confidence < 0.7 && !INFO_RE.test(question)) {
     return { intent: previous, entities, source: 'context' };
+  }
+  const onlyQuantity = /^\s*(?:for\s+)?[+-]?[\d०-९]+(?:\.[\d०-९]+)?\s*(?:people|persons?|pax|seats?|adults?|travell?ers?|tickets?|log|of us|लोग|सीटें?)[\s?!.]*$/iu.test(question);
+  if (['booking','live'].includes(previous) && (current.seatCount || current.seatProblem) && onlyQuantity) {
+    return { intent: previous, entities, source: 'context' };
+  }
+  // A standalone booking reference after checkout status asks for the same operation.
+  if (previous === 'booking' && current.bookingRef && /^\s*TM-[0-9a-f]{8}[\s?!.]*$/i.test(question)) {
+    return { intent: 'booking', entities, source: 'context' };
   }
   if (guess.confidence < 0.5 && previous && previous !== 'smalltalk' && CONTINUATION_RE.test(question)) {
     return { intent: previous, entities, source: 'context' };

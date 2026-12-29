@@ -20,6 +20,8 @@ export default function MobileAssistant({ tourId, tourTitle }) {
         type="button"
         onClick={() => setOpen(true)}
         aria-label="Ask the expert about this tour"
+        aria-expanded={open}
+        aria-haspopup="dialog"
         className="fixed bottom-[9rem] right-4 z-30 grid h-12 w-12 place-items-center rounded-full bg-glow text-white shadow-lg
                    transition active:scale-95 md:bottom-[5.5rem] lg:hidden"
       >

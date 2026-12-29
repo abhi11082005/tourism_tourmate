@@ -122,10 +122,12 @@ export function resolveDateRange(text, now = new Date()) {
 
   if (/\btoday\b/i.test(text)) return range(today);
   if (/\btomorrow\b/i.test(text)) return range(addDays(today, 1));
-  if (/\b(this|coming) weekend\b/i.test(text)) {
+  if (/\b(this|coming|next) weekend\b/i.test(text)) {
     const dow = new Date(`${today}T00:00:00Z`).getUTCDay(); // 0 = Sunday
-    if (dow === 0) return { from: today, to: today };
-    const saturday = addDays(today, (6 - dow + 7) % 7);
+    const next = /\bnext weekend\b/i.test(text);
+    if (dow === 0 && !next) return { from: today, to: today };
+    // Next weekend means the weekend after this one; on Sunday it is six days away.
+    const saturday = addDays(today, (6 - dow + 7) % 7 + (next && dow !== 0 ? 7 : 0));
     return { from: saturday, to: addDays(saturday, 1) };
   }
 
@@ -145,6 +147,15 @@ export function resolveDateRange(text, now = new Date()) {
 export function dateProblem(text, now = new Date()) {
   const today = istDate(now);
   const explicit = explicitDate(text, today);
+  if (explicit) {
+    // Requests such as "5 Jan or 6 Jan" must not select the first date
+    // silently. Ask for one date; weekend ranges are still explicitly supported.
+    const remaining = text.replace(explicit.text, ' ');
+    const second = explicitDate(remaining, today);
+    if (second && (!second.iso || second.iso !== explicit.iso)) {
+      return { kind: 'ambiguous', input: explicit.text + ' / ' + second.text, message: 'I found multiple travel dates. Which date would you like me to check?' };
+    }
+  }
   if (explicit && !explicit.iso) {
     return { kind: 'invalid', input: explicit.text, message: `"${explicit.text}" is not a real calendar date.` };
   }

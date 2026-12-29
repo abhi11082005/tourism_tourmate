@@ -2,12 +2,11 @@ import { Router } from 'express';
 import { z } from 'zod';
 import rateLimit from 'express-rate-limit';
 import { validate, asyncHandler } from '../middleware/index.js';
-import { optionalAuth } from '../middleware/auth.js';
+import { optionalAuth, assertLiveRole } from '../middleware/auth.js';
 import { queryOne } from '../db/pool.js';
-import { HttpError, notFound } from '../utils/httpError.js';
-import { env } from '../config/env.js';
+import { notFound } from '../utils/httpError.js';
 import { logger } from '../utils/logger.js';
-import { openSse, sendEvent } from '../assistant/sse.js';
+import { openSse, sendEvent, responseAbortController } from '../assistant/sse.js';
 import { createLlm } from '../assistant/llm.js';
 import { buildTools } from '../assistant/tools/index.js';
 import { defaultDeps } from '../assistant/tools/deps.js';
@@ -23,6 +22,18 @@ import {
 } from '../services/assistantConversations.service.js';
 
 export const assistantRouter = Router();
+
+// Guests remain welcome, but signed-in callers can retrieve private booking
+// details and conversation history. Recheck live account/session status before
+// any such access, including after a password change or account deletion.
+const liveSessionIfSignedIn = (req, res, next) =>
+  req.user ? assertLiveRole(req, res, next) : next();
+
+// A guest key is a bearer credential and chat can contain personal information.
+assistantRouter.use((_req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  next();
+});
 
 // LLM calls cost money and time; 12/min per IP is plenty for a chat panel.
 const askLimiter = rateLimit({ windowMs: 60_000, limit: 12, standardHeaders: 'draft-7' });
@@ -43,7 +54,9 @@ assistantRouter.post(
       question: z.string().trim().min(3).max(500),
     })
   ),
+  liveSessionIfSignedIn,
   asyncHandler(async (req, res) => {
+    const controller = responseAbortController(res);
     const tour = await queryOne('SELECT 1 FROM tours WHERE id = $1 AND is_published', [
       req.body.tourId,
     ]);
@@ -51,8 +64,7 @@ assistantRouter.post(
 
     // Keep the legacy SSE contract, but use the same guarded graph as /chat.
     const graph = await getGraph();
-    const controller = new AbortController();
-    res.on('close', () => { if (!res.writableEnded) controller.abort(); });
+    if (controller.signal.aborted) return;
     openSse(res);
     try {
       await graph.invoke(
@@ -128,12 +140,11 @@ assistantRouter.post(
         .optional(),
     })
   ),
+  liveSessionIfSignedIn,
   asyncHandler(async (req, res) => {
-    if (env.LLM_PROVIDER === 'none' || !env.LLM_API_KEY) {
-      throw new HttpError(503, 'The assistant is not configured on this environment', {
-        code: 'LLM_NOT_CONFIGURED',
-      });
-    }
+    // Deterministic tools still work without an LLM key. createLlm() marks the
+    // provider unconfigured; grounded RAG safely abstains when evidence selection fails.
+    const controller = responseAbortController(res);
 
     const { message, conversationId, guestKey, tourId, location } = req.body;
     const user = req.user ? { id: req.user.id, role: req.user.role } : null;
@@ -143,31 +154,30 @@ assistantRouter.post(
       if (!tour) throw notFound('Tour not found');
     }
 
+    if (controller.signal.aborted) return;
     // Ownership is checked BEFORE anything is streamed or written.
     const conversation = conversationId
       ? await getOwnedConversation({ conversationId, userId: user?.id, guestKey })
       : await createConversation({ userId: user?.id, tourId: tourId ?? null });
 
+    if (controller.signal.aborted) return;
     const history = (await recentMessages(conversation.id, HISTORY_TURNS)).map((m) => ({
       role: m.role,
       content: clip(m.content),
       intent: m.intent ?? null, // lets "yes" / "what happens" carry on the previous topic
     }));
 
+    if (controller.signal.aborted) return;
     await appendMessage({ conversationId: conversation.id, role: 'user', content: message });
 
     const graph = await getGraph();
+    if (controller.signal.aborted) return;
 
     openSse(res);
     sendEvent(res, 'meta', {
       conversationId: conversation.id,
       // The raw guest key is shown exactly once, when the conversation is created.
       ...(conversation.guestKey ? { guestKey: conversation.guestKey } : {}),
-    });
-
-    const controller = new AbortController();
-    res.on('close', () => {
-      if (!res.writableEnded) controller.abort();
     });
 
     try {
@@ -191,6 +201,7 @@ assistantRouter.post(
         }
       );
 
+      if (controller.signal.aborted) return;
       // Remember the tour this chat is now about, so the next message need not name it again.
       const aboutTour = state.context?.tourId ?? null;
       if (aboutTour && aboutTour !== conversation.tourId) {
@@ -229,11 +240,15 @@ assistantRouter.post(
  * travels in the body — CORS only allows Content-Type/Authorization headers, and
  * a key in the URL would end up in access logs.
  */
+const historyLimiter = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: 'draft-7' });
+
 assistantRouter.post(
   '/conversations/:id/history',
   optionalAuth,
+  historyLimiter,
   validate('params', z.object({ id: z.string().uuid() })),
   validate('body', z.object({ guestKey: guestKeySchema })),
+  liveSessionIfSignedIn,
   asyncHandler(async (req, res) => {
     const conversation = await getOwnedConversation({
       conversationId: req.params.id,

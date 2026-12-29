@@ -57,7 +57,7 @@ test('ambiguous named tours, database failure, unpublished catalogue do not prov
   }
 });
 test('whole tour policy, generic RAG and booking keep original routing',()=>{
-  for(const [question,expected] of [['What is included?','tour_policies'],['What is the itinerary?','tour_knowledge'],['What is the cancellation policy?','tour_policies']]){
+  for(const [question,expected] of [['What is included?','tour_policies'],['What is the itinerary?','tour_catalogue_section'],['What to carry?','tour_knowledge'],['What is the cancellation policy?','tour_policies']]){
     const {intent}=heuristicClassify(question,{tourId:tour.id});
     assert.equal(selectTools({question,intent,context:{tourId:tour.id}})[0].name,expected);
   }

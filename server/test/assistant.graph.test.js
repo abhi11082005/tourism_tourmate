@@ -125,14 +125,14 @@ test('discovery: nearby with a location queries the DB with those coordinates', 
 });
 
 test('rag: tour page retrieval is scoped to that tour', async () => {
-  const r = await run({ question: 'What is the itinerary?', context: { tourId: TOUR } });
+  const r = await run({ question: 'What to carry?', context: { tourId: TOUR } });
   const retrieve = r.calls.find((c) => c.name === 'retrieve');
   assert.equal(retrieve.args[0].tourId, TOUR);
   assert.equal(r.called('queryOne'), false, 'descriptive retrieval only');
 });
 
 test('rag: central chatbot (no tour) searches across published tours only', async () => {
-  const r = await run({ question: 'what is the itinerary' });
+  const r = await run({ question: 'what to carry' });
   assert.equal(r.called('retrieve'), false);
   const sql = r.calls.find((c) => c.name === 'query').args[0];
   assert.match(sql, /t\.is_published/);

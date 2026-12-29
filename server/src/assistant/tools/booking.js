@@ -24,9 +24,10 @@ export function bookingTools(deps) {
     {
       name: 'price_quote',
       group: 'booking',
-      async run(ctx, { seatCount: askedSeats, dateRange, dateProblem } = {}) {
+      async run(ctx, { seatCount: askedSeats, dateRange, dateProblem, seatProblem } = {}) {
         if (!ctx.tourId) return { data: { needsTour: true } };
         if (dateProblem) return { data: { dateProblem } };
+        if (seatProblem || (askedSeats != null && (!Number.isInteger(askedSeats) || askedSeats < 1 || askedSeats > 20))) return { data: { seatProblem: true } };
 
         // "this weekend" is two days. A price belongs to ONE departure, so ask which.
         if (dateRange && dateRange.from !== dateRange.to) {
@@ -40,21 +41,34 @@ export function bookingTools(deps) {
 
         const today = istDate(new Date());
         const from = today;
-        const to = dateRange?.from && dateRange.from > addDays(today, QUOTE_WINDOW_DAYS)
-          ? dateRange.from
-          : addDays(today, QUOTE_WINDOW_DAYS);
+        const to = addDays(today, QUOTE_WINDOW_DAYS);
+        if (dateRange?.from && dateRange.from < today) return { data: { noDeparture: dateRange.from } };
 
-        const [calendar, tourRow] = await Promise.all([
+        // Do not query draft-tour inventory, even if the cached resolver still has it.
+        const tourRow = await deps.db.queryOne('SELECT slug, title, options FROM tours WHERE id = $1 AND is_published', [ctx.tourId]);
+        if (!tourRow) return { data: { needsTour: true } };
+
+        // Keep the normal dates window bounded. For a distant explicitly chosen
+        // day, fetch only that date rather than years of intervening Redis holds.
+        const requested = dateRange?.from;
+        const [calendar, requestedCalendar] = await Promise.all([
           deps.booking.getCalendar({ tourId: ctx.tourId, from, to }),
-          deps.db.queryOne('SELECT slug, title, options FROM tours WHERE id = $1 AND is_published', [ctx.tourId]),
+          requested && requested > to
+            ? deps.booking.getCalendar({ tourId: ctx.tourId, from: requested, to: requested })
+            : [],
         ]);
-        const open = calendar.filter((d) => d.isOpen && d.date >= today);
+        const open = [...new Map([...calendar, ...requestedCalendar]
+          .filter(d => d.isOpen && d.date >= today)
+          .map(d => [d.slotId, d])).values()].sort((a,b) => a.date.localeCompare(b.date));
 
         let slot;
-        if (dateRange?.from) {
-          slot = open.find((d) => d.date === dateRange.from);
-          if (!slot) return { data: { noDeparture: dateRange.from } };
+        if (requested) {
+          slot = open.find(d => d.date === requested);
+          if (!slot) return { data: { noDeparture: requested } };
         }
+        // Include the selected slot even when it isn't one of the first ten.
+        const dates = open.slice(0, 10);
+        if (slot && !dates.some(d => d.slotId === slot.slotId)) dates.splice(9, 1, slot);
 
         const q = await deps.booking.quote({ tourId: ctx.tourId, slotId: slot?.slotId, seatCount });
         // Best live campaign (the list is ordered deepest first); a failing lookup just means no offer.
@@ -90,8 +104,9 @@ export function bookingTools(deps) {
               date: slot?.date ?? null,
               totalAmount: q.totalAmount,
               lines: q.breakdown.lines,
+              campaign: campaign && saves > 0 && campaign.id ? { id: campaign.id, discountPercent: campaign.discountPercent } : null,
               options: tourRow?.options ?? {},
-              dates: open.slice(0, 10).map((d) => ({
+              dates: dates.map((d) => ({
                 slotId: d.slotId,
                 date: d.date,
                 seatsLeft: d.availableSeats,
@@ -105,8 +120,14 @@ export function bookingTools(deps) {
     {
       name: 'checkout_state',
       group: 'booking',
-      async run(ctx, { bookingId } = {}) {
+      async run(ctx, { bookingId, bookingRef } = {}) {
         if (!ctx.user) return { data: { requiresAuth: true } };
+        if (!bookingId && bookingRef) {
+          // A human-readable reference is mapped to an ID only within this user's account.
+          const found = await deps.db.queryOne('SELECT id FROM bookings WHERE user_id = $1 AND reference = $2', [ctx.user.id, bookingRef]);
+          if (!found) return { data: { managementNotFound: true } };
+          bookingId = found.id;
+        }
         if (!bookingId) return { data: { needsBookingId: true } };
 
         const { booking, secondsLeft, holdActive } = await deps.booking.getCheckoutState({

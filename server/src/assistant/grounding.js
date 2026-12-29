@@ -6,6 +6,7 @@
  */
 import { fallbackAnswer } from './fallback.js';
 import { STATUS } from './result.js';
+import { POLICY_TOPIC, policySections } from './catalogueQuestion.js';
 
 const UNKNOWN = 'I could not find verified information about that in our tour details. Try a more specific question.';
 const safeSlug = (slug) => typeof slug === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(slug);
@@ -18,7 +19,7 @@ export function sourceList(result, focus, passages = []) {
   const make = (label, href, kind = result.group) => ({ label, href, kind, tool });
   const focusHref = tourHref(d.slug ?? focus?.slug);
   const focusName = d.tour ?? focus?.title;
-  if (tool === 'tour_knowledge' || tool === 'tour_itinerary_day') return passages.map(p =>
+  if (tool === 'tour_knowledge' || tool === 'tour_itinerary_day' || tool === 'tour_catalogue_section') return passages.map(p =>
     make(p.tour + ' · ' + p.label, tourHref(p.slug), 'tour'));
   if (tool === 'tour_policies') return [make((focusName || 'Tour') + ' · Policies', focusHref, 'policy')];
   if (tool === 'price_quote' || tool === 'seat_availability' || tool === 'check_coupon')
@@ -38,23 +39,22 @@ export function uniqueSources(sources) {
   return [...new Map(sources.filter(s => s.label).map(s => [s.label + '|' + s.href, s])).values()];
 }
 
-const POLICY_TOPIC = /\b(refund|cancel\w*|polic\w*|includ\w*|exclu\w*)\b/i;
 function policyAnswer(result, question) {
   const d = result.data ?? {};
   if (d.needsTour) return fallbackAnswer({ toolResults: [result] });
   if (!result.ok) return null;
   const parts = [];
-  const q = question.toLowerCase();
-  if (/refund|cancel|policy/.test(q)) {
+  const requested = policySections(question);
+  if (requested.refund) {
     const tiers = Array.isArray(d.refundPolicy) ? d.refundPolicy.filter(t =>
       Number.isFinite(t.daysBefore) && Number.isFinite(t.refundPercent) &&
       t.daysBefore >= 0 && t.refundPercent >= 0 && t.refundPercent <= 100) : [];
     if (tiers.length) parts.push('Cancellation policy: ' + tiers.map(t =>
       t.refundPercent + '% refund if cancelled at least ' + t.daysBefore + ' days before departure').join('; ') + '.');
   }
-  if (/includ/.test(q) && !/not includ/.test(q) && Array.isArray(d.inclusions) && d.inclusions.length)
+  if (requested.inclusions && Array.isArray(d.inclusions) && d.inclusions.length)
     parts.push('Included: ' + d.inclusions.join(', ') + '.');
-  if (/exclu|not includ/.test(q) && Array.isArray(d.exclusions) && d.exclusions.length)
+  if (requested.exclusions && Array.isArray(d.exclusions) && d.exclusions.length)
     parts.push('Not included: ' + d.exclusions.join(', ') + '.');
   return parts.length ? (d.tour ? d.tour + ': ' : '') + parts.join('\n') : null;
 }
@@ -74,15 +74,28 @@ export async function groundedAnswer(state, llm, { signal, warn = () => {} } = {
       const p = passages[0];
       return { answer: p.tour + ' · ' + p.label + '\n' + p.text, sources: sourceList(itinerary, state.tour, passages) };
     }
+    const catalogue = state.toolResults.find(r => r.name === 'tour_catalogue_section');
+    if (catalogue) {
+      if (!catalogue.ok || catalogue.data?.needsTour) return { answer: fallbackAnswer({ ...state, toolResults: [catalogue] }), sources: [] };
+      const passages = catalogue.data?.passages ?? [];
+      if (!passages.length) return { answer: UNKNOWN, sources: [] };
+      const section = catalogue.data.section;
+      const labels = section === 'temples' ? 'Published itinerary stops labelled as temples or dhams:\n' : '';
+      const answer = labels + passages.map(p => p.tour + ' · ' + p.label + '\n' + p.text).join('\n\n') +
+        (catalogue.data.moreSections ? '\n\nMore itinerary days are available on the tour page.' : '') +
+        (catalogue.data.incompleteSections ? '\n\nSome itinerary details could not be verified. Check the tour page for the current catalogue.' : '');
+      return { answer, sources: uniqueSources(sourceList(catalogue, state.tour, passages)) };
+    }
     const policy = state.toolResults.find(r => r.name === 'tour_policies');
     if (policy && POLICY_TOPIC.test(state.question)) {
+      if (policy.data?.needsTour) return { answer: fallbackAnswer({ ...state, toolResults: [policy] }), sources: [] };
       const answer = policyAnswer(policy, state.question);
       if (answer) return { answer, sources: sourceList(policy, state.tour) };
       // A failed or absent current policy must not be replaced by a stale vector.
       return { answer: policy.ok ? UNKNOWN : fallbackAnswer({ ...state, toolResults: [policy] }), sources: [] };
     }
     const result = state.toolResults.find(r => r.name === 'tour_knowledge');
-    if (!result?.ok) return { answer: fallbackAnswer(state), sources: [] };
+    if (!result?.ok || result.data?.needsTour) return { answer: fallbackAnswer(state), sources: [] };
     const passages = result.data?.passages ?? [];
     if (!passages.length || !llm?.configured) return { answer: UNKNOWN, sources: [] };
 

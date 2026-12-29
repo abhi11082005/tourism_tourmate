@@ -105,6 +105,9 @@ export default function AssistantLauncher({ tourId, tourTitle }) {
   const [vp, setVp] = useState(() => readAssistantViewport(window));
 
   const rootRef = useRef(null);
+  const popupRef = useRef(null);
+  const closeRef = useRef(null);
+  const launcherRef = useRef(null);
   const dragRef = useRef(null);
   const lastPosRef = useRef(null);
   const justDraggedRef = useRef(false);
@@ -112,15 +115,13 @@ export default function AssistantLauncher({ tourId, tourTitle }) {
   useEffect(() => observeAssistantViewport(window, setVp), []);
 
   // Keep page scrolling independent of the conversation while a phone sheet
-  // is open. Blur a hidden input on close to dismiss the software keyboard.
+  // is open. Focus is managed by the dialog's open effect below.
   const mobile = vp.w < 768;
   useEffect(() => {
     if (!open || !mobile) return undefined;
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
-      const active = document.activeElement;
-      if (rootRef.current?.contains(active) && active instanceof HTMLElement) active.blur();
       document.body.style.overflow = previous;
     };
   }, [open, mobile]);
@@ -128,20 +129,42 @@ export default function AssistantLauncher({ tourId, tourTitle }) {
   useEffect(() => {
     if (!open) return undefined;
 
-    const onKey = (e) => e.key === 'Escape' && setOpen(false);
+    let restoreFocus = true;
+    const frame = requestAnimationFrame(() => closeRef.current?.focus({ preventScroll: true }));
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); setOpen(false); return; }
+      if (e.key !== 'Tab' || window.innerWidth >= 768 || !popupRef.current) return;
+      // Only the mobile sheet locks page scrolling; keep keyboard navigation
+      // within it. Desktop remains a non-modal popover.
+      const nodes = [...popupRef.current.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')]
+        .filter(el => el.getClientRects().length && el.tabIndex !== -1);
+      if (!nodes.length) return;
+      const first = nodes[0], last = nodes[nodes.length - 1];
+      if (!popupRef.current.contains(document.activeElement)
+        || (e.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus({ preventScroll: true });
+      }
+    };
 
-    // pointerdown covers mouse, touch and pen. The root wraps both the popup and
-    // the round button, so clicks on either never count as "outside" (the button
-    // keeps handling its own toggle).
+    // Outside pointerdown follows the user's chosen target rather than
+    // stealing focus back to the launcher.
     const onPointerDown = (e) => {
-      if (rootRef.current && !rootRef.current.contains(e.target)) setOpen(false);
+      if (rootRef.current && !rootRef.current.contains(e.target)) {
+        restoreFocus = false;
+        setOpen(false);
+      }
     };
 
     window.addEventListener('keydown', onKey);
     document.addEventListener('pointerdown', onPointerDown);
     return () => {
+      cancelAnimationFrame(frame);
       window.removeEventListener('keydown', onKey);
       document.removeEventListener('pointerdown', onPointerDown);
+      const active = document.activeElement;
+      if (restoreFocus && (document.body === active || rootRef.current?.contains(active))) launcherRef.current?.focus({ preventScroll: true });
+      else if (popupRef.current?.contains(active)) active.blur();
     };
   }, [open]);
 
@@ -225,10 +248,12 @@ export default function AssistantLauncher({ tourId, tourTitle }) {
       }}
     >
       <div
+        ref={popupRef}
         id="assistant-popup"
         role="dialog"
         aria-label={label}
         aria-hidden={!open}
+        {...(!open ? { inert: '' } : {})}
         className={`${mobile ? 'fixed transition-[opacity,transform,visibility]' : 'absolute transition'} duration-200 ${
           open ? 'scale-100 opacity-100' : 'pointer-events-none invisible scale-95 opacity-0'
         }`}
@@ -236,6 +261,7 @@ export default function AssistantLauncher({ tourId, tourTitle }) {
       >
         <AssistantPanel tourId={tourId} tourTitle={tourTitle} requestedPrompt={requestedPrompt} active={open} />
         <button
+          ref={closeRef}
           type="button"
           onClick={() => setOpen(false)}
           aria-label="Close chat"
@@ -247,6 +273,7 @@ export default function AssistantLauncher({ tourId, tourTitle }) {
       </div>
 
       <button
+        ref={launcherRef}
         type="button"
         onClick={onButtonClick}
         onPointerDown={onButtonPointerDown}
@@ -254,6 +281,7 @@ export default function AssistantLauncher({ tourId, tourTitle }) {
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
         aria-expanded={open}
+        aria-haspopup="dialog"
         aria-controls="assistant-popup"
         aria-label={open ? `Close ${label.toLowerCase()}` : label}
         className="h-full w-full cursor-grab touch-none select-none overflow-hidden rounded-full shadow-lg ring-1 ring-ink-900/10 transition-shadow dark:ring-white/10 hover:shadow-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-sand-500 active:cursor-grabbing"
