@@ -18,7 +18,7 @@ export function sourceList(result, focus, passages = []) {
   const make = (label, href, kind = result.group) => ({ label, href, kind, tool });
   const focusHref = tourHref(d.slug ?? focus?.slug);
   const focusName = d.tour ?? focus?.title;
-  if (tool === 'tour_knowledge') return passages.map(p =>
+  if (tool === 'tour_knowledge' || tool === 'tour_itinerary_day') return passages.map(p =>
     make(p.tour + ' · ' + p.label, tourHref(p.slug), 'tour'));
   if (tool === 'tour_policies') return [make((focusName || 'Tour') + ' · Policies', focusHref, 'policy')];
   if (tool === 'price_quote' || tool === 'seat_availability' || tool === 'check_coupon')
@@ -65,6 +65,15 @@ export async function groundedAnswer(state, llm, { signal, warn = () => {} } = {
   if (state.intent === 'followup') return { answer: fallbackAnswer(state), sources: [] };
 
   if (state.intent === 'rag') {
+    const itinerary = state.toolResults.find(r => r.name === 'tour_itinerary_day');
+    if (itinerary) {
+      if (!itinerary.ok || itinerary.data?.needsTour) return { answer: fallbackAnswer({ ...state, toolResults: [itinerary] }), sources: [] };
+      if (itinerary.data?.ambiguousDay) return { answer: 'Which itinerary day would you like to check? Please give one day number.', sources: [] };
+      const passages = itinerary.data?.passages ?? [];
+      if (passages.length !== 1) return { answer: 'I could not find verified details for Day ' + itinerary.data.requestedDay + ' in this tour itinerary.', sources: [] };
+      const p = passages[0];
+      return { answer: p.tour + ' · ' + p.label + '\n' + p.text, sources: sourceList(itinerary, state.tour, passages) };
+    }
     const policy = state.toolResults.find(r => r.name === 'tour_policies');
     if (policy && POLICY_TOPIC.test(state.question)) {
       const answer = policyAnswer(policy, state.question);

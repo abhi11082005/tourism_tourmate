@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assistantPopupLayout, visibleQuoteDates } from '../src/lib/assistantLayout.js';
+import { assistantPopupLayout, readAssistantViewport, observeAssistantViewport, visibleQuoteDates } from '../src/lib/assistantLayout.js';
 
 function bounds(vp,target,size) {
   const x=assistantPopupLayout({vp,target,size});
-  const left=target.x+x.left;
-  const top=typeof x.top==='number'?target.y+x.top:
+  const left=x.position==='fixed'?x.left:target.x+x.left;
+  const top=x.position==='fixed'?x.top:typeof x.top==='number'?target.y+x.top:
     x.top==='100%'?target.y+size+x.marginTop:target.y-x.height-x.marginBottom;
   return {...x,left,top,right:left+x.width,bottom:top+x.height};
 }
@@ -35,4 +35,37 @@ test('collapsed date grid keeps the user-selected departure visible',()=>{
   assert.deepEqual(visibleQuoteDates(ds,'8',false).map(d=>d.slotId),['0','1','2','8']);
   assert.equal(visibleQuoteDates(ds,'8',true).length,10);
   assert.equal(visibleQuoteDates(ds,'2',false).length,4);
+});
+
+test('Android focus pans the visual viewport: fixed sheet tracks it rather than dock',()=>{
+  const visual={height:400,width:360,offsetTop:290,offsetLeft:0,scale:1};
+  const win={innerWidth:360,innerHeight:800,visualViewport:visual};
+  const vp=readAssistantViewport(win);
+  assert.equal(vp.keyboard,true);
+  for(const target of [{x:16,y:90},{x:300,y:310},{x:300,y:700}]){
+    const b=bounds(vp,target,44);
+    assert.equal(b.position,'fixed');
+    assert.ok(b.top>=290 && b.bottom<=690);
+    assert.equal(b.bottom,682);
+    assert.equal(b.height,384);
+  }
+});
+test('resize and scroll callbacks follow keyboard pan, then restore on close',()=>{
+  const visual=Object.assign(new EventTarget(),{height:800,width:360,offsetTop:0,offsetLeft:0,scale:1});
+  const win=Object.assign(new EventTarget(),{innerWidth:360,innerHeight:800,visualViewport:visual});
+  const states=[];
+  const stop=observeAssistantViewport(win,v=>states.push(v));
+  visual.height=400; visual.dispatchEvent(new Event('resize'));
+  visual.offsetTop=290; visual.dispatchEvent(new Event('scroll'));
+  visual.height=800;visual.offsetTop=0;visual.dispatchEvent(new Event('resize'));
+  assert.deepEqual(states.map(v=>[v.h,v.offsetTop,v.keyboard]),[[800,0,false],[400,0,true],[400,290,true],[800,0,false]]);
+  const restored=bounds(states.at(-1),{x:300,y:650},44);
+  assert.equal(restored.top,88);
+  assert.equal(restored.bottom,720);
+  stop(); visual.dispatchEvent(new Event('scroll')); win.dispatchEvent(new Event('resize'));
+  assert.equal(states.length,4);
+});
+test('desktop viewport ignores visual offset and remains anchored',()=>{
+  const win={innerWidth:1366,innerHeight:768,visualViewport:{height:400,width:800,offsetTop:120,scale:1.5}};
+  assert.deepEqual(readAssistantViewport(win),{w:1366,h:768});
 });

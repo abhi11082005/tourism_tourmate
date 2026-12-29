@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { INTENTS } from './state.js';
 import { memoryEntities } from './memory.js';
+import { itineraryDay } from './itinerary.js';
 import { istDate, addDays, resolveDateRange, dateProblem, MONTH_SRC } from './dates.js';
 
 /*
@@ -120,6 +121,7 @@ export function heuristicClassify(question, { tourId = null } = {}) {
   if (/\b(reschedul\w*|change (my |the )?(travel |booking )?date|move (my |the )?booking)\b/i.test(question)) return { intent: 'reschedule', confidence: 0.95 };
   if (personal && /\brefund\b/i.test(question) && !/\bpolicy\b/i.test(question)) return { intent: 'refund_status', confidence: 0.95 };
   if (personal && /\bcancel\w*\b/i.test(question) && !/\bpolicy\b/i.test(question)) return { intent: 'cancellation', confidence: 0.95 };
+  if (itineraryDay(question) && !QUOTE_RE.test(question) && !RULES.live.test(question) && !/\b(refund|cancel\w*|polic\w*)\b/i.test(question)) return { intent: 'rag', confidence: 0.99 };
   const hits = ['booking', 'live', 'discover', 'rag'].filter((k) => RULES[k].test(question));
   if (INFO_RE.test(question) && !QUOTE_RE.test(question) && !RULES.live.test(question)) {
     return RULES.rag.test(question) ? { intent: 'rag', confidence: 0.9 } : { intent: 'tour_info', confidence: 0.95 };
